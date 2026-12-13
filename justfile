@@ -11,7 +11,7 @@ project_packages := "http,main,model,playback,sponsorblock,youtube"
 default:
 	@just --list
 
-# Type-check the local preview, UI tests, TV entry points, and shared code.
+# Type-check Linux desktop, UI tests, TV entry points, and shared code.
 check: host-qr
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
@@ -77,19 +77,25 @@ test-player:
 
 # Test the real UI offscreen at TV sizes, without PNG export.
 test-ui: host-qr
-	bun scripts/ui.ts
+	mkdir -p build/ui-test
+	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -out:build/ui-test/leantube
+	./build/ui-test/leantube 1080p
 
 # Run the same UI tests and save size-prefixed images in build/ui-test.
 screenshots: host-qr
-	bun scripts/ui.ts --screenshots
+	mkdir -p build/ui-test
+	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -define:UI_SCREENSHOTS=true -out:build/ui-test/leantube
+	pids=(); for size in 720p 1080p 1440p 4k; do ./build/ui-test/leantube "$size" & pids+=($!); done; for pid in "${pids[@]}"; do wait "$pid"; done
 
 # Render showcase screenshots from scripts/showcase.json into .github/screenshots.
 showcase *args: host-qr
+	mkdir -p build/showcase
+	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true -out:build/showcase/leantube
 	bun scripts/showcase.ts {{args}}
 
-# Open a local Wayland UI preview.
-dev *args: host-qr
-	@bun scripts/ui.ts --dev {{args}}
+# Build and run the Linux desktop app.
+dev: (build "linux" "dev")
+	./build/linux-{{ if arch() == "aarch64" { "arm64" } else { "amd64" } }}/dev/leantube
 
 # Build an artifact without accessing a device.
 build platform="linux" profile="dev":
@@ -100,7 +106,7 @@ build platform="linux" profile="dev":
 		linux) bash scripts/build-linux.sh '' {{quote(profile)}} ;;
 		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} {{quote(profile)}} ;;
 		webos)
-			bash scripts/build.sh {{quote(profile)}}
+			bash scripts/build-webos.sh {{quote(profile)}}
 			ares-package build/webos/{{profile}}/app -o build/webos/{{profile}}
 			;;
 		android) bash scripts/build-android.sh {{quote(profile)}} ;;
@@ -165,7 +171,7 @@ bench-host:
 
 # Build the app with explicit playback test entry points.
 bench-build:
-	bash scripts/build.sh bench
+	bash scripts/build-webos.sh bench
 
 # Install benchmark code, not media fixtures or request files.
 bench-install: bench-build
@@ -227,8 +233,8 @@ test-sponsorblock:
 
 # Fast code-only deployment. Use install after asset or library changes.
 deploy-webos:
-	bash scripts/build.sh dev
-	bash scripts/deploy.sh
+	bash scripts/build-webos.sh dev
+	bash scripts/deploy-webos.sh
 
 # Open the normal app directly. Positions are seconds.
 play video_id position="0" paused="false":

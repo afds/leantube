@@ -131,7 +131,6 @@ await Bun.write(
 );
 
 const binary = join(buildDir, "leantube");
-await $`odin build src -vet -define:UI_SHOWCASE=true -out:${binary}`;
 await $`${binary} ${manifestPath}`;
 
 const subsWebp = join(outDir, "subscriptions.webp");
