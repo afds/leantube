@@ -8,6 +8,9 @@ import sdl "vendor:sdl3"
 
 DEV_SMOKE :: #config(DEV_SMOKE, false)
 POINTER_CARD_HOLD :: false
+DESKTOP_PLAYER_RECOVERIES :: 2
+desktop_recoveries: int
+desktop_recovery_at: u64
 
 start_text_input :: proc(window: ^sdl.Window) -> bool {return(
 		window == nil ||
@@ -55,8 +58,9 @@ load_video :: proc(
 			final_ms: f64
 			finished: bool
 			err_msg: string
+			stream_rejected: bool
 			for {
-				final_ms, finished, err_msg = play_mpv_stream(
+				final_ms, finished, err_msg, stream_rejected = play_mpv_stream(
 					renderer,
 					cur_stream,
 					cur_pos,
@@ -80,8 +84,38 @@ load_video :: proc(
 				}
 				break
 			}
-			if signed_in && video_id != "" && err_msg == "" && final_ms >= 0 {
-				dur_ms := duration_ms > 0 ? duration_ms : stream.duration_ms
+			dur_ms := duration_ms > 0 ? duration_ms : stream.duration_ms
+			premature_eof := finished && dur_ms > 0 && final_ms < dur_ms - 5000
+			now := sdl.GetTicks()
+			resume_ms := timeline.seek_target_ms >= 0 ? timeline.seek_target_ms : max(0, final_ms)
+			can_recover :=
+				!(resume_ms < 5000 && desktop_recoveries >= 1) &&
+				desktop_recoveries < DESKTOP_PLAYER_RECOVERIES &&
+				(desktop_recovery_at == 0 || now - desktop_recovery_at >= 30_000)
+			should_recover :=
+				running &&
+				!return_to_grid &&
+				!browsing &&
+				(stream_rejected || err_msg != "" || premature_eof) &&
+				can_recover
+			if should_recover {
+				was_paused := paused
+				desktop_recovery_at = now
+				desktop_recoveries += 1
+				fmt.eprintf(
+					"player recovery attempt=%d position_s=%.3f client=%s rejected=%v\n",
+					desktop_recoveries,
+					resume_ms / 1000,
+					stream.client,
+					stream_rejected,
+				)
+				stale: sdl.Event
+				for sdl.PollEvent(&stale) {}
+				stop_playback(from_recovery = true)
+				resolve_selected(resume_ms, was_paused)
+				return
+			}
+			if signed_in && video_id != "" && err_msg == "" && !stream_rejected && final_ms >= 0 {
 				if dur_ms > 0 {
 					for &video in catalog.videos {
 						if video.id == video_id {
@@ -115,6 +149,7 @@ load_video :: proc(
 
 start_video :: proc() {
 	if selected < 0 || selected >= len(catalog.videos) {return}
+	desktop_recoveries, desktop_recovery_at = 0, 0
 	when !ODIN_TEST && !UI_TEST && !DEV_SMOKE {
 		resolve_selected(model.video_resume_position(catalog.videos[selected]))
 		return
@@ -143,15 +178,16 @@ switch_player_quality :: proc(stream: yt.Stream, _: ^sdl.Renderer) {
 	dirty = true
 }
 
-stop_playback :: proc() {
+stop_playback :: proc(from_recovery := false) {
 	stop_touch()
-	clear_player_qualities()
+	if !from_recovery {clear_player_qualities()}
 	browsing = true
 	resolving = false
 	delete(sponsor_segments); sponsor_segments = nil
 	return_to_grid = false
 	seek_pending = {}
 	library_focus_pending = true
+	if !from_recovery {desktop_recoveries, desktop_recovery_at = 0, 0}
 	dirty = true
 }
 

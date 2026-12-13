@@ -221,14 +221,15 @@ report_android_history :: proc(finished: bool = false) {
 @(private = "file")
 recover_android_playback :: proc() -> bool {
 	now := sdl.GetTicks()
-	if (android_position_s < 5 && android_recoveries >= 1) ||
+	position_ms :=
+		timeline.seek_target_ms >= 0 ? timeline.seek_target_ms : android_position_s * 1000
+	if (position_ms < 5000 && android_recoveries >= 1) ||
 	   android_recoveries >= ANDROID_PLAYER_RECOVERIES ||
 	   (android_recovery_at > 0 && now - android_recovery_at < 30_000) {return false}
-	position_ms := android_position_s * 1000
 	paused_now := paused
 	android_recovery_at = now
 	android_recoveries += 1
-	fmt.eprintf("android player recovery position_s=%.3f\n", android_position_s)
+	fmt.eprintf("android player recovery position_s=%.3f\n", position_ms / 1000)
 	stop_playback(true)
 	resolve_selected(position_ms, paused_now)
 	return true

@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:sys/posix"
 import "core:time"
 import sdl "vendor:sdl3"
@@ -464,6 +465,7 @@ play_mpv_stream :: proc(
 	final_ms: f64,
 	finished: bool,
 	err_msg: string,
+	stream_rejected: bool,
 ) {
 	final_ms = start_ms
 	kms := os.exists(AMLOGIC_VPU_CARD)
@@ -509,7 +511,7 @@ play_mpv_stream :: proc(
 	}
 
 	mpv := mpv_create()
-	if mpv == nil {return final_ms, false, "Cannot create player"}
+	if mpv == nil {return final_ms, false, "Cannot create player", false}
 	mpv_stopping = false
 	active_mpv = mpv
 	defer {
@@ -529,7 +531,7 @@ play_mpv_stream :: proc(
 	if stream.audio_url != "" {
 		// audio-files is a colon-separated path list, so escape the scheme colon.
 		if err := mpv_set_option_string(mpv, "audio-files", "leantube\\://audio"); err < 0 {
-			return final_ms, false, "Cannot attach the separate audio stream"
+			return final_ms, false, "Cannot attach the separate audio stream", false
 		}
 	}
 
@@ -581,11 +583,11 @@ play_mpv_stream :: proc(
 	}
 
 	if err := mpv_initialize(mpv); err < 0 {
-		return final_ms, false, string(mpv_error_string(err))
+		return final_ms, false, string(mpv_error_string(err)), false
 	}
 	sync_hold_until := (kms && mode_switched) ? sdl.GetTicks() + KMS_MODESET_HOLD_MS : 0
 	if err := mpv_stream_cb_add_ro(mpv, "leantube", &sources, mpv_stream_open); err < 0 {
-		return final_ms, false, string(mpv_error_string(err))
+		return final_ms, false, string(mpv_error_string(err)), false
 	}
 	_ = mpv_request_log_messages(mpv, "warn")
 	_ = mpv_observe_property(mpv, 1, "time-pos", .DOUBLE)
@@ -607,7 +609,8 @@ play_mpv_stream :: proc(
 	}
 
 	if !kms && ui_renderer != nil {
-		return play_mpv_embedded(ui_renderer, mpv, start_pos_ms)
+		emb_ms, emb_fin, emb_err := play_mpv_embedded(ui_renderer, mpv, start_pos_ms)
+		return emb_ms, emb_fin, emb_err, sync.atomic_load(&sources.forbidden)
 	}
 
 	// KMS playback (Odroid): DRM plane + software OSD + evdev remote.
@@ -737,7 +740,7 @@ play_mpv_stream :: proc(
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
 			mpv_handle_event(mpv, ev, &state, osd_visible)
-			if state.done {return state.final_ms, state.finished, state.err_msg}
+			if state.done {return state.final_ms, state.finished, state.err_msg, sync.atomic_load(&sources.forbidden)}
 			if !ov_ok && loaded {
 				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
 			}

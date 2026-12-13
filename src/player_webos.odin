@@ -123,14 +123,14 @@ player_failed :: proc(stage: string = "native") {
 
 recover_playback :: proc(stage: string) -> bool {
 	now := sdl.GetTicks()
-	if player_clock < 5 ||
+	position_ms := timeline.seek_target_ms >= 0 ? timeline.seek_target_ms : player_clock * 1000
+	if (position_ms < 5000 && player_recoveries >= 1) ||
 	   player_recoveries >= PLAYER_RECOVERIES ||
 	   (player_recovery_at > 0 && now - player_recovery_at < 30_000) {return false}
-	position_ms := player_clock * 1000
 	paused_now := paused
 	player_recovery_at = now
 	player_recoveries += 1
-	fmt.eprintf("player recovery stage=%s position_s=%.3f\n", stage, player_clock)
+	fmt.eprintf("player recovery stage=%s position_s=%.3f\n", stage, position_ms / 1000)
 	stop_playback(true)
 	resolve_selected(position_ms, paused_now)
 	return true

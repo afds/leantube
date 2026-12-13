@@ -40,11 +40,13 @@ MPV_Stream_Sources :: struct {
 	video_url: string,
 	audio_url: string,
 	ua:        cstring,
+	forbidden: bool,
 }
 
 @(private = "file")
 MPV_Range_Stream :: struct {
 	reader:    http.Range_Reader,
+	sources:   ^MPV_Stream_Sources,
 	label:     string,
 	cancelled: bool,
 }
@@ -58,6 +60,9 @@ mpv_is_cancelled :: proc(arg: rawptr) -> bool {
 mpv_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
 	if valid || mpv_is_cancelled(arg) {return}
 	s := cast(^MPV_Range_Stream)arg
+	if s.reader.cur_status == 403 && s.sources != nil {
+		sync.atomic_store(&s.sources.forbidden, true)
+	}
 	fmt.eprintf(
 		"stream %s retry offset=%d curl=%v status=%d proto=%d\n",
 		s.label,
@@ -134,6 +139,7 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 	handle := curl.easy_init()
 	if handle == nil {return MPV_ERROR_LOADING_FAILED}
 	s := new(MPV_Range_Stream)
+	s.sources = sources
 	s.label = label
 	s.reader = {
 		handle                 = handle,
