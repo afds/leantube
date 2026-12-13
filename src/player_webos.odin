@@ -486,6 +486,7 @@ poll_player :: proc() {
 			}
 			player_clock = next
 			timeline.position_ms = next * 1000
+			_ = sync_subtitles_dirty(timeline.position_ms)
 			if timeline.seek_target_ms >= 0 {model.seek_done(&timeline)}
 			loaded = !player_buffering
 		}

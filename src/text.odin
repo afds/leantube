@@ -14,6 +14,7 @@ Text_Style :: enum u16 {
 	Heading,
 	Title,
 	Player_Title,
+	Subtitle,
 }
 BASE_TEXT_SIZES :: [Text_Style]u16 {
 	.Body         = 32,
@@ -22,6 +23,7 @@ BASE_TEXT_SIZES :: [Text_Style]u16 {
 	.Heading      = 36,
 	.Title        = 56,
 	.Player_Title = 48,
+	.Subtitle     = 62,
 }
 text_sizes := BASE_TEXT_SIZES
 fonts: [Text_Style]^ttf.Font
@@ -93,6 +95,7 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	if render_assets.text_engine == nil {return false}
 	// Fallbacks are optional. Missing fonts must not prevent startup.
 	GEIST_FONT :: #load("../app/fonts/Geist.ttf")
+	RUBIK_FONT :: #load("../app/fonts/Rubik-Medium.ttf")
 	EMOJI_FONT :: #load("../app/fonts/NotoEmoji.ttf")
 	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
 	sources: [len(FALLBACK_FONT_GROUPS)]^ttf.Font
@@ -126,7 +129,8 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	}
 	defer for source in sources {if source != nil {ttf.CloseFont(source)}}
 	for size, style in text_sizes {
-		stream := sdl.IOFromConstMem(raw_data(GEIST_FONT), len(GEIST_FONT))
+		font_bytes := style == .Subtitle ? RUBIK_FONT : GEIST_FONT
+		stream := sdl.IOFromConstMem(raw_data(font_bytes), len(font_bytes))
 		if stream == nil {return false}
 		// Geist's sixth named instance is SemiBold (600).
 		face: sdl.Sint64 = style == .Player_Title ? 6 << 16 : 0
@@ -145,6 +149,7 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 		}
 		fonts[style] = ttf.OpenFontWithProperties(properties)
 		if fonts[style] == nil {return false}
+		if style == .Subtitle {ttf.SetFontWrapAlignment(fonts[style], .CENTER)}
 		for source, i in sources {
 			if source == nil {continue}
 			fallback := ttf.CopyFont(source)

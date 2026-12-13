@@ -504,6 +504,7 @@ poll_player :: proc() {
 	android_position_s = pos_ms / 1000
 	android_history.position = android_position_s
 
+	_ = sync_subtitles_dirty(timeline.position_ms)
 	if player_controls_visible() && i64(pos_ms / 1000) != prev_sec {
 		dirty = true
 	}

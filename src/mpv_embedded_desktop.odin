@@ -68,6 +68,7 @@ mpv_handle_event :: proc(
 			if pos_s < 0 {return}
 			s.final_ms = pos_s * 1000.0
 			timeline.position_ms = s.final_ms
+			if sync_subtitles_dirty(s.final_ms) {s.osd_dirty = true}
 			if !seek_pending.active && timeline.seek_target_ms < 0 {
 				if s.cache_end_ms > 0 &&
 				   model.set_buffered_range(&timeline, s.final_ms, s.cache_end_ms, duration_ms) &&

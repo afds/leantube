@@ -397,6 +397,18 @@ network_main :: proc(_: ^thread.Thread) {
 					segments = segments,
 				},
 			) {return}
+		case .Subtitles:
+			cues, sub_error := yt.fetch_subtitles(&network_client, request.text, network_stopping)
+			if !post_network_result(
+				{
+					kind = .Subtitles,
+					page = request.page,
+					playback = request.playback,
+					index = request.index,
+					error = sub_error,
+					cues = cues,
+				},
+			) {return}
 		}
 	}
 }

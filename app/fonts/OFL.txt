@@ -1,4 +1,5 @@
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
 Copyright 2022 Google LLC. All Rights Reserved. (Noto Sans Math)
 Copyright 2013-2026 Google LLC. All Rights Reserved. (Noto Emoji)
 

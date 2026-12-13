@@ -266,6 +266,7 @@ render :: proc(
 			commands = clay.EndLayout(0)
 		}
 	}
+	if !browsing && !draw_subtitles(controls_visible) {return false}
 	// Keep two screens in reserve for both remote and wheel scrolling.
 	if browsing && notice == "" {
 		scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))

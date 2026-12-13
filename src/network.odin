@@ -28,6 +28,7 @@ Network_Request :: struct {
 		Card_Action,
 		Card_Membership,
 		Watch_History,
+		Subtitles,
 	},
 	page, playback: u32,
 	position_ms:    f64,
@@ -57,6 +58,7 @@ Network_Result :: struct {
 		Login_Error,
 		Card_Action,
 		Card_Membership,
+		Subtitles,
 	},
 	page, playback: u32,
 	position_ms:    f64,
@@ -70,6 +72,7 @@ Network_Result :: struct {
 	image_source:   string,
 	stream:         yt.Stream,
 	segments:       [dynamic]sb.Segment,
+	cues:           [dynamic]yt.Subtitle_Cue,
 	login_code:     string,
 	login_url:      string,
 	login_message:  string,
@@ -110,6 +113,7 @@ free_network_result :: proc(result: ^Network_Result) {
 	delete(result.image_source)
 	yt.stream_destroy(&result.stream)
 	delete(result.segments)
+	yt.subtitle_cues_destroy(&result.cues)
 	delete(result.login_code)
 	delete(result.login_url)
 	delete(result.login_message)
@@ -267,6 +271,8 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 				apply_image(renderer, &result)
 			case .Stream:
 				apply_stream(renderer, &result)
+			case .Subtitles:
+				apply_subtitles_result(&result)
 			}
 		}
 	}
