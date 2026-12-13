@@ -69,12 +69,6 @@ upload_surface :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) -> ^sdl.T
 	return texture
 }
 
-load_texture :: proc(renderer: ^sdl.Renderer, path: cstring) -> ^sdl.Texture {
-	surface := img.Load(path)
-	defer sdl.DestroySurface(surface)
-	return surface == nil ? nil : upload_surface(renderer, surface)
-}
-
 open_icons :: proc(renderer: ^sdl.Renderer) -> bool {
 	pixels := c.int(math.ceil(scaled(48)))
 	if render_assets.icon_pixels == pixels {return true}

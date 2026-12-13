@@ -9,6 +9,13 @@ import "core:os"
 import "core:strings"
 import "core:sync/chan"
 import sdl "vendor:sdl3"
+import img "vendor:sdl3/image"
+
+load_texture :: proc(renderer: ^sdl.Renderer, path: cstring) -> ^sdl.Texture {
+	surface := img.Load(path)
+	defer sdl.DestroySurface(surface)
+	return surface == nil ? nil : upload_surface(renderer, surface)
+}
 
 UI_TEST :: #config(UI_TEST, false)
 UI_SCREENSHOTS :: #config(UI_SCREENSHOTS, false)
