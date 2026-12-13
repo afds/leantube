@@ -8,7 +8,12 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 	code := code
 	if !search_editing &&
 	   mods & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) == {} &&
-	   (browsing || quality_menu || card_menu || settings_open || account_menu || login_screen) {
+	   (browsing ||
+			   player_menu_open() ||
+			   card_menu ||
+			   settings_open ||
+			   account_menu ||
+			   login_screen) {
 		switch code {
 		case sdl.K_H:
 			code = sdl.K_LEFT
@@ -83,32 +88,8 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			selected = model.grid_move(selected, len(catalog.videos), 0, 1, grid_columns)
 		}
 	} else {
-		if quality_menu {quality_menu_key(code); return}
-		show_player_controls()
-		switch code {
-		case sdl.K_ESCAPE, sdl.K_AC_BACK:
-			return_to_grid = true
-		case sdl.K_M, sdl.K_MENU, sdl.K_APPLICATION:
-			open_quality_menu()
-		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
-			_ = player_pause(!paused)
-		case sdl.K_MEDIA_PLAY_PAUSE:
-			_ = player_pause(!paused)
-		case sdl.K_MEDIA_PLAY:
-			_ = player_pause(false)
-		case sdl.K_MEDIA_PAUSE:
-			_ = player_pause(true)
-		case sdl.K_MEDIA_REWIND:
-			queue_seek(-10000)
-		case sdl.K_MEDIA_FAST_FORWARD:
-			queue_seek(10000)
-		case sdl.K_LEFT, sdl.K_RIGHT:
-			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
-		case sdl.K_UP, sdl.K_DOWN:
-			delta: f64 = code == sdl.K_DOWN ? -0.25 : 0.25
-			next := clamp(rate + delta, 0.5, 2)
-			if next != rate && player_rate(next) {rate = next}
-		}
+		player_key(code)
+		return
 	}
 	dirty = true
 }

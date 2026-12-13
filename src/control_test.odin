@@ -38,3 +38,18 @@ launch_parameters_accept_wrapped_and_flat_legacy_arguments :: proc(t: ^testing.T
 	testing.expect(t, !valid)
 	json.destroy_value(value)
 }
+
+@(test)
+timeline_animation_eases_out_and_retargets_without_jumping :: proc(t: ^testing.T) {
+	a: Anim_Float
+	_ = anim_step(&a, 0, 150, 0)
+	_ = anim_step(&a, 1, 150, 100)
+	// Strong ease-out must already be past halfway at one-third duration.
+	mid := anim_step(&a, 1, 150, 150)
+	testing.expect(t, mid > 0.6 && mid < 1.0)
+	// Reversing mid-flight starts from current value, then settles at target.
+	testing.expect_value(t, anim_step(&a, 0, 150, 150), mid)
+	testing.expect(t, anim_step(&a, 0, 150, 225) < mid)
+	testing.expect_value(t, anim_step(&a, 0, 150, 350), f32(0))
+	testing.expect(t, !a.active)
+}

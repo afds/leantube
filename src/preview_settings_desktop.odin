@@ -128,8 +128,14 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	set_player_stream_qualities(&single)
 	yt.stream_destroy(&single)
+	assert(render(renderer))
+	assert(!clay.GetElementData(clay.ID("player-audio")).found, "single audio must stay hidden")
+	assert(
+		!clay.GetElementData(clay.ID("player-subtitles")).found,
+		"missing subtitles must stay hidden",
+	)
 	key(sdl.K_M)
-	assert(!quality_menu, "single-quality stream must not open quality selector")
+	assert(!player_menu_open(), "single-quality stream must not open quality selector")
 
 	stream := yt.Stream {
 		url    = strings.clone("https://media.example/2160"),
@@ -167,17 +173,105 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 			fps = 30,
 		},
 	)
+	append(
+		&stream.audio_tracks,
+		yt.Audio_Track {
+			url = strings.clone("https://media.example/audio-en"),
+			label = strings.clone("English"),
+			is_original = true,
+		},
+		yt.Audio_Track {
+			url = strings.clone("https://media.example/audio-es"),
+			label = strings.clone("Spanish"),
+		},
+	)
+	stream.audio_url = strings.clone("https://media.example/audio-en")
+	append(
+		&stream.subtitles,
+		yt.Subtitle_Track {
+			url = strings.clone("https://media.example/sub-en"),
+			label = strings.clone("English"),
+		},
+		yt.Subtitle_Track {
+			url = strings.clone("https://media.example/sub-auto"),
+			label = strings.clone("English"),
+			is_auto = true,
+		},
+	)
+	append(
+		&stream.chapters,
+		yt.Chapter{start_ms = 0, title = strings.clone("Intro")},
+		yt.Chapter{start_ms = duration_ms * 0.35, title = strings.clone("Mixing")},
+		yt.Chapter{start_ms = duration_ms * 0.70, title = strings.clone("Taste test")},
+	)
 	set_player_stream_qualities(&stream)
 	yt.stream_destroy(&stream)
 	defer clear_player_qualities()
 
 	assert(render(renderer))
-	qbtn := clay.GetElementData(clay.ID("quality"))
-	assert(qbtn.found && qbtn.boundingBox.width > 0)
+	assert(clay.GetElementData(clay.ID("quality")).found)
+	assert(clay.GetElementData(clay.ID("player-audio")).found)
+	assert(clay.GetElementData(clay.ID("player-subtitles")).found)
+	assert(
+		clay.GetElementData(clay.ID("chapter-gap", 1)).found,
+		"chapter divider must appear on timeline",
+	)
+
+	// Remote D-pad: DOWN enters controls (Speed -> Audio -> Subtitles -> Quality).
+	show_player_controls()
+	key(sdl.K_DOWN)
+	assert(player_focus == .Controls && player_control_cursor == .Speed)
+	key(sdl.K_RETURN)
+	assert(player_menu == .Speed)
+	key(sdl.K_DOWN)
+	key(sdl.K_RETURN)
+	assert(!player_menu_open() && rate == 1.25)
+
+	// Move right to Audio and switch to Spanish.
+	key(sdl.K_RIGHT)
+	assert(player_control_cursor == .Audio)
+	key(sdl.K_RETURN)
+	assert(player_menu == .Audio)
+	key(sdl.K_DOWN)
+	key(sdl.K_RETURN)
+	apply_pending_quality(renderer)
+	assert(player_audio_index == 1 && player_audio_url == "https://media.example/audio-es")
+
+	// Move right to Subtitles, enable English, inject a cue, verify xenon-style rendering.
+	key(sdl.K_RIGHT)
+	assert(player_control_cursor == .Subtitles)
+	key(sdl.K_RETURN)
+	assert(player_menu == .Subtitles)
+	key(sdl.K_DOWN)
+	key(sdl.K_RETURN)
+	assert(player_subtitle_index == 0)
+	append(
+		&subtitle_cues,
+		yt.Subtitle_Cue {
+			start_ms = 0,
+			end_ms = duration_ms + 1000,
+			text = strings.clone("Caffeine-free Red Bull test"),
+		},
+	)
+	assert(render(renderer))
+	assert(subtitle_bounds.w > 0 && subtitle_bounds.h > 0, "active subtitle must draw")
+	visible_sub_y := subtitle_bounds.y
+	hide_player_controls()
+	assert(render(renderer))
+	assert(subtitle_bounds.y > visible_sub_y, "subtitle must drop lower when controls hide")
+	show_player_controls()
+
+	// Move from timeline to channel via UP, and back down to timeline.
+	key(sdl.K_UP)
+	assert(player_focus == .Channel)
+	key(sdl.K_DOWN)
+	assert(player_focus == .Timeline)
+
+	// Open Quality menu via M key and pick 720p.
 	key(sdl.K_M)
-	assert(quality_menu && player_controls_visible())
+	assert(player_menu == .Quality && player_controls_visible())
 	snapshot(renderer, surface, "player-quality")
-	qmenu := clay.GetElementData(clay.ID("quality-menu"))
+	qmenu := clay.GetElementData(clay.ID("player-menu"))
 	assert(qmenu.found && qmenu.boundingBox.x >= 0 && qmenu.boundingBox.y >= 0)
 	assert(qmenu.boundingBox.x + qmenu.boundingBox.width <= view_width)
 	assert(qmenu.boundingBox.y + qmenu.boundingBox.height <= view_height)
@@ -187,7 +281,7 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	key(sdl.K_DOWN)
 	key(sdl.K_RETURN)
 	apply_pending_quality(renderer)
-	assert(!quality_menu)
+	assert(!player_menu_open())
 	assert(stream_width == 1280 && stream_height == 720)
 	assert(player_quality_index == 2)
 }

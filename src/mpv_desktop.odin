@@ -48,20 +48,6 @@ MPV_Event_Property :: struct {
 	data:   rawptr,
 }
 
-@(private = "file")
-MPV_Action :: enum {
-	None,
-	Stop,
-	Toggle,
-	Play,
-	Pause,
-	Back,
-	Fwd,
-	Faster,
-	Slower,
-	Osd,
-	Quality,
-}
 
 MPV_End_File_Reason :: enum c.int {
 	EOF      = 0,
@@ -322,34 +308,62 @@ push_leantube_osd :: proc(
 	visible: bool,
 	static_dirty: bool,
 ) {
-	if !visible {
-		mpv_cmd(mpv, "overlay-remove", "6")
-		mpv_cmd(mpv, "overlay-remove", "5")
-		mpv_cmd(mpv, "overlay-remove", "4")
-		mpv_cmd(mpv, "overlay-remove", "3")
-		mpv_cmd(mpv, "overlay-remove", "2")
-		mpv_cmd(mpv, "overlay-remove", "1")
-		ov.static_pushed = false
-		ov.toast_pushed = false
-		return
-	}
-	// Prevent player_controls_visible() from expiring mid-render and flashing blank.
-	saved_until := controls_until
-	if min_until := sdl.GetTicks() + 1000; controls_until < min_until {
-		controls_until = min_until
-	}
-	ok := render(ov.renderer)
-	controls_until = saved_until
-	if !ok {return}
 	osd_w, osd_h: i64
 	_ = mpv_get_property(mpv, "osd-width", .INT64, &osd_w)
 	_ = mpv_get_property(mpv, "osd-height", .INT64, &osd_h)
 	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = i64(ov.surface.w), i64(ov.surface.h)}
 
+	if !visible {
+		for id in ([?]cstring{"8", "6", "5", "4", "3", "2", "1"}) {
+			mpv_cmd(mpv, "overlay-remove", id)
+		}
+		ov.static_pushed = false
+		ov.toast_pushed = false
+		ov.tooltip_pushed = false
+		if player_subtitle_index >= 0 {
+			saved_dismissed := player_controls_dismissed
+			player_controls_dismissed = true
+			ok := render(ov.renderer)
+			player_controls_dismissed = saved_dismissed
+			if ok && subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
+				push_overlay_rect(
+					mpv,
+					ov,
+					"7",
+					subtitle_bounds.x,
+					subtitle_bounds.y,
+					subtitle_bounds.w,
+					subtitle_bounds.h,
+					osd_w,
+					osd_h,
+				)
+				ov.sub_pushed = true
+				return
+			}
+		}
+		if ov.sub_pushed {
+			mpv_cmd(mpv, "overlay-remove", "7")
+			ov.sub_pushed = false
+		}
+		return
+	}
+	// Prevent player_controls_visible() from expiring mid-render and flashing blank.
+	saved_until := controls_until
+	saved_dismissed := player_controls_dismissed
+	player_controls_dismissed = false
+	if min_until := sdl.GetTicks() + 1000; controls_until < min_until {
+		controls_until = min_until
+	}
+	ok := render(ov.renderer)
+	controls_until = saved_until
+	player_controls_dismissed = saved_dismissed
+	if !ok {return}
+
 	hdr := clay.GetElementData(clay.ID("player-header"))
 	ctrl := clay.GetElementData(clay.ID("controls"))
 	toast := clay.GetElementData(clay.ID("toast"))
-	qmenu := clay.GetElementData(clay.ID("quality-menu"))
+	qmenu := clay.GetElementData(clay.ID("player-menu"))
+	tip := clay.GetElementData(clay.ID("timeline-tooltip"))
 
 	// Upload GPU-stretched 1px fades + static header only when opened or changed.
 	if !ov.static_pushed || static_dirty {
@@ -418,40 +432,54 @@ push_leantube_osd :: proc(
 		mpv_cmd(mpv, "overlay-remove", "4")
 	}
 
-	if toast.found && toast.boundingBox.height > 0 {
-		pad := i32(math.ceil(scaled(24)))
-		push_overlay_rect(
-			mpv,
-			ov,
-			"5",
-			i32(math.floor(toast.boundingBox.x)) - pad,
-			i32(math.floor(toast.boundingBox.y)) - pad,
-			i32(math.ceil(toast.boundingBox.width)) + 2 * pad,
-			i32(math.ceil(toast.boundingBox.height)) + 2 * pad,
-			osd_w,
-			osd_h,
-		)
-		ov.toast_pushed = true
-	} else if ov.toast_pushed {
-		mpv_cmd(mpv, "overlay-remove", "5")
-		ov.toast_pushed = false
+	push_padded_overlay :: proc(
+		mpv: ^MPV_Handle,
+		ov: ^Overlay_State,
+		id: cstring,
+		elem: clay.ElementData,
+		pushed: ^bool,
+		osd_w, osd_h: i64,
+	) {
+		if elem.found && elem.boundingBox.height > 0 {
+			pad := i32(math.ceil(scaled(24)))
+			push_overlay_rect(
+				mpv,
+				ov,
+				id,
+				i32(math.floor(elem.boundingBox.x)) - pad,
+				i32(math.floor(elem.boundingBox.y)) - pad,
+				i32(math.ceil(elem.boundingBox.width)) + 2 * pad,
+				i32(math.ceil(elem.boundingBox.height)) + 2 * pad,
+				osd_w,
+				osd_h,
+			)
+			if pushed != nil {pushed^ = true}
+		} else if pushed == nil || pushed^ {
+			mpv_cmd(mpv, "overlay-remove", id)
+			if pushed != nil {pushed^ = false}
+		}
 	}
 
-	if qmenu.found && qmenu.boundingBox.height > 0 {
-		pad := i32(math.ceil(scaled(24)))
+	push_padded_overlay(mpv, ov, "5", toast, &ov.toast_pushed, osd_w, osd_h)
+	push_padded_overlay(mpv, ov, "6", qmenu, nil, osd_w, osd_h)
+	push_padded_overlay(mpv, ov, "8", tip, &ov.tooltip_pushed, osd_w, osd_h)
+
+	if subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
 		push_overlay_rect(
 			mpv,
 			ov,
-			"6",
-			i32(math.floor(qmenu.boundingBox.x)) - pad,
-			i32(math.floor(qmenu.boundingBox.y)) - pad,
-			i32(math.ceil(qmenu.boundingBox.width)) + 2 * pad,
-			i32(math.ceil(qmenu.boundingBox.height)) + 2 * pad,
+			"7",
+			subtitle_bounds.x,
+			subtitle_bounds.y,
+			subtitle_bounds.w,
+			subtitle_bounds.h,
 			osd_w,
 			osd_h,
 		)
-	} else {
-		mpv_cmd(mpv, "overlay-remove", "6")
+		ov.sub_pushed = true
+	} else if ov.sub_pushed {
+		mpv_cmd(mpv, "overlay-remove", "7")
+		ov.sub_pushed = false
 	}
 }
 
@@ -629,53 +657,10 @@ play_mpv_stream :: proc(
 	}
 	osd_visible := false
 	osd_static_dirty := false
+	last_channel_focus := false
 	last_osd_sec: i64 = -1
 	next_avatar_sync_at: u64
-
-	apply_action :: proc(
-		mpv: ^MPV_Handle,
-		action: MPV_Action,
-		now: u64,
-		osd_visible, osd_dirty: ^bool,
-	) {
-		switch action {
-		case .None:
-			return
-		case .Stop:
-			mpv_stop(mpv)
-			return
-		case .Toggle:
-			mpv_cmd(mpv, "cycle", "pause")
-		case .Play:
-			_ = player_pause(false)
-		case .Pause:
-			_ = player_pause(true)
-		case .Back:
-			queue_seek(-10000)
-		case .Fwd:
-			queue_seek(10000)
-		case .Faster:
-			rate = min(2.0, rate + 0.25)
-			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-		case .Slower:
-			rate = max(0.5, rate - 0.25)
-			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-		case .Osd:
-			osd_visible^ = !osd_visible^
-			controls_until = osd_visible^ ? now + PLAYER_CONTROLS_MS : 0
-			osd_dirty^ = true
-			return
-		case .Quality:
-			if quality_menu {close_quality_menu()} else {open_quality_menu()}
-			osd_visible^ = true
-			controls_until = now + PLAYER_CONTROLS_MS
-			osd_dirty^ = true
-			return
-		}
-		osd_visible^ = true
-		controls_until = now + PLAYER_CONTROLS_MS
-		osd_dirty^ = true
-	}
+	hide_player_controls()
 
 	for {
 		free_all(context.temp_allocator)
@@ -684,65 +669,75 @@ play_mpv_stream :: proc(
 		count := evdev_poll(&evdev, keys[:])
 		for i in 0 ..< count {
 			k := keys[i]
-			if quality_menu {
-				switch k.code {
-				case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT, KEY_MENU, KEY_M:
-					if !k.repeat {close_quality_menu()}
-				case KEY_UP:
-					quality_menu_key(sdl.K_UP)
-				case KEY_DOWN:
-					quality_menu_key(sdl.K_DOWN)
-				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE:
-					if !k.repeat {quality_menu_key(sdl.K_RETURN)}
-				}
-				osd_visible = true
-				state.osd_dirty = true
-				continue
-			}
-			action: MPV_Action
+			code: sdl.Keycode
 			switch k.code {
-			case KEY_ESC,
-			     KEY_BACKSPACE,
-			     KEY_BACK,
-			     KEY_EXIT,
-			     BTN_RIGHT,
-			     KEY_STOP,
-			     KEY_STOPCD,
-			     KEY_Q:
-				if !k.repeat {action = .Stop}
-			case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE:
-				if !k.repeat {action = .Toggle}
-			case KEY_PLAY:
-				if !k.repeat {action = .Play}
-			case KEY_PAUSE:
-				if !k.repeat {action = .Pause}
-			case KEY_LEFT, KEY_REWIND:
-				action = .Back
-			case KEY_RIGHT, KEY_FASTFORWARD:
-				action = .Fwd
-			case KEY_UP:
-				action = .Faster
-			case KEY_DOWN:
-				action = .Slower
+			case KEY_STOP, KEY_STOPCD, KEY_Q:
+				if !k.repeat {mpv_stop(mpv)}
+				continue
 			case KEY_O, KEY_I, KEY_INFO:
-				if !k.repeat {action = .Osd}
+				if !k.repeat {
+					if player_controls_visible(
+						
+					) {hide_player_controls()} else {show_player_controls()}
+					osd_visible = player_controls_visible()
+					state.osd_dirty = true
+				}
+				continue
+			case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT, BTN_RIGHT:
+				if !k.repeat {code = sdl.K_AC_BACK}
+			case KEY_ENTER, KEY_KPENTER, KEY_OK:
+				if !k.repeat {code = sdl.K_RETURN}
+			case KEY_SPACE:
+				if !k.repeat {code = sdl.K_SPACE}
+			case KEY_PLAYPAUSE:
+				if !k.repeat {code = sdl.K_MEDIA_PLAY_PAUSE}
+			case KEY_PLAY:
+				if !k.repeat {code = sdl.K_MEDIA_PLAY}
+			case KEY_PAUSE:
+				if !k.repeat {code = sdl.K_MEDIA_PAUSE}
+			case KEY_LEFT:
+				code = sdl.K_LEFT
+			case KEY_RIGHT:
+				code = sdl.K_RIGHT
+			case KEY_REWIND:
+				code = sdl.K_MEDIA_REWIND
+			case KEY_FASTFORWARD:
+				code = sdl.K_MEDIA_FAST_FORWARD
+			case KEY_UP:
+				code = sdl.K_UP
+			case KEY_DOWN:
+				code = sdl.K_DOWN
 			case KEY_MENU, KEY_M:
-				if !k.repeat {action = .Quality}
+				if !k.repeat {code = sdl.K_MENU}
 			}
+			if code == 0 {continue}
 			if state.sync_hold_until != 0 &&
-			   (action == .Toggle || action == .Play || action == .Pause) {
+			   (code == sdl.K_RETURN ||
+					   code == sdl.K_SPACE ||
+					   code == sdl.K_MEDIA_PLAY_PAUSE ||
+					   code == sdl.K_MEDIA_PLAY ||
+					   code == sdl.K_MEDIA_PAUSE) {
 				state.sync_hold_until = 0
 			}
-			apply_action(mpv, action, now, &osd_visible, &state.osd_dirty)
+			player_key(code)
+			osd_visible = player_controls_visible()
+			state.osd_dirty = true
+		}
+		if return_to_grid || browsing {
+			mpv_stop(mpv)
+			continue
 		}
 
-		for ev := mpv_wait_event(mpv, 0.02);
+		poll_network(ui_renderer)
+		wait_s := timeline_animating() ? 0.014 : 0.02
+		for ev := mpv_wait_event(mpv, wait_s);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
 			mpv_handle_event(mpv, ev, &state, osd_visible)
 			if state.done {return state.final_ms, state.finished, state.err_msg, sync.atomic_load(&sources.forbidden)}
 			if !ov_ok && loaded {
 				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
+				if ov_ok && player_subtitle_index >= 0 {state.osd_dirty = true}
 			}
 			if state.show_osd {
 				osd_visible = true
@@ -762,6 +757,7 @@ play_mpv_stream :: proc(
 		}
 		apply_pending_seek(now)
 		if timeline.seek_target_ms >= 0 && timeline.buffer_end_ms == 0 {state.cache_end_ms = 0}
+		if dirty {state.osd_dirty = true; dirty = false}
 		if ov_ok {
 			if player_channel_avatar == nil && now >= next_avatar_sync_at {
 				next_avatar_sync_at = now + 500
@@ -770,12 +766,22 @@ play_mpv_stream :: proc(
 					osd_static_dirty = true
 				}
 			}
+			channel_focused := player_focus == .Channel
+			if channel_focused != last_channel_focus {
+				last_channel_focus = channel_focused
+				osd_static_dirty = true
+				state.osd_dirty = true
+			}
 			had_toast := toast_until != 0
 			expire_toast(now)
 			if had_toast && toast_until == 0 {state.osd_dirty = true}
-			if osd_visible && !paused && !player_controls_visible() && now >= controls_until {
-				osd_visible = false
-				controls_until = 0
+			expire_player_controls()
+			next_visible := player_controls_visible()
+			if next_visible != osd_visible {
+				osd_visible = next_visible
+				state.osd_dirty = true
+			}
+			if osd_visible && timeline_animating() {
 				state.osd_dirty = true
 			}
 			cur_sec := i64(state.final_ms / 1000.0)

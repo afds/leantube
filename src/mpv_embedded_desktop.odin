@@ -286,7 +286,7 @@ play_mpv_embedded :: proc(
 					} else if (code == sdl.K_O || code == sdl.K_I) && !event.key.repeat {
 						if player_controls_visible(
 							
-						) {controls_until = 0} else {show_player_controls()}
+						) {hide_player_controls()} else {show_player_controls()}
 						dirty = true
 					} else {
 						_ = handle_event(renderer, event)

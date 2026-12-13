@@ -26,6 +26,7 @@ running, paused, loaded, browsing, resolving, return_to_grid, dirty, library_foc
 notice: string
 show_notice :: proc(message: string) {notice = message}
 clear_player_qualities :: proc() {}
+sync_subtitles_dirty :: proc(_: f64) -> bool {return false}
 stream_width, stream_height, selected: int
 rate, duration_ms: f64
 timeline: model.Timeline

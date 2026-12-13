@@ -67,16 +67,17 @@ load_video :: proc(
 					cur_paused,
 					cur_rate,
 				)
-				if pending_quality_switch >= 0 && pending_quality_switch < len(player_qualities) {
-					idx := pending_quality_switch
-					pending_quality_switch = -1
-					player_quality_index = idx
-					q := player_qualities[idx]
+				if pending_stream_switch &&
+				   player_quality_index >= 0 &&
+				   player_quality_index < len(player_qualities) {
+					pending_stream_switch = false
+					q := player_qualities[player_quality_index]
 					cur_stream.url = q.url
 					cur_stream.width = q.width
 					cur_stream.height = q.height
 					cur_stream.fps = q.fps
 					cur_stream.is_pq = q.is_pq
+					cur_stream.audio_url = player_audio_url
 					cur_pos = max(0, final_ms)
 					cur_paused = paused
 					cur_rate = rate
@@ -136,7 +137,7 @@ load_video :: proc(
 			}
 			stale: sdl.Event
 			for sdl.PollEvent(&stale) {}
-			stop_playback()
+			if !browsing {stop_playback()}
 			if err_msg != "" {show_notice(err_msg)}
 			return
 		}
@@ -170,7 +171,7 @@ start_video :: proc() {
 
 switch_player_quality :: proc(stream: yt.Stream, _: ^sdl.Renderer) {
 	if active_mpv != nil {
-		pending_quality_switch = player_quality_index
+		pending_stream_switch = true
 		mpv_stop(active_mpv)
 		return
 	}

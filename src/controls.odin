@@ -3,40 +3,258 @@ package main
 import clay "../vendor/clay"
 import "./model"
 import sb "./sponsorblock"
+import "core:c"
+import "core:fmt"
+import "core:slice"
 import sdl "vendor:sdl3"
+import ttf "vendor:sdl3/ttf"
 
-Control_Button :: struct {
-	id:   string,
-	icon: Icon,
-	key:  sdl.Keycode,
+Player_Focus :: enum {
+	Timeline,
+	Controls,
+	Channel,
 }
-SLOWER_BUTTON :: Control_Button{"slower", .Slower, sdl.K_DOWN}
-FASTER_BUTTON :: Control_Button{"faster", .Faster, sdl.K_UP}
-control_buttons := [?]Control_Button{SLOWER_BUTTON, FASTER_BUTTON}
 
-// The rate stepper is one light pill. It is muted like the other labels,
-// and a button turns white under the pointer.
-STEPPER_FILL :: clay.Color{255, 255, 255, 24}
-STEPPER_HOVER :: clay.Color{255, 255, 255, 40}
-STEPPER_BUTTON :: 44
-STEPPER_INSET :: 6
-stepper_muted := COLOR_MUTED
+player_focus: Player_Focus
+player_control_cursor: Player_Menu = .Speed
+player_controls_dismissed: bool
 
-control_button :: proc(button: Control_Button) {
-	hovered := clay.PointerOver(clay.ID(button.id))
-	if clay.UI(clay.ID(button.id))(
-	{
-		layout = {
-			sizing = {
-				width = clay.SizingFixed(scaled(STEPPER_BUTTON)),
-				height = clay.SizingFixed(scaled(STEPPER_BUTTON)),
-			},
-			childAlignment = {x = .Center, y = .Center},
-		},
-		backgroundColor = hovered ? STEPPER_HOVER : {},
-		cornerRadius = clay.CornerRadiusAll(scaled(STEPPER_BUTTON / 2)),
-	},
-	) {icon(button.icon, 28, hovered ? nil : &stepper_muted)}
+// Translucent black pills. Focused pills invert to solid white with dark ink.
+STEPPER_FILL :: clay.Color{0, 0, 0, 128}
+STEPPER_HOVER :: clay.Color{0, 0, 0, 188}
+PLAYER_PILL_HEIGHT :: 52
+CHAPTER_GAP_COLOR :: clay.Color{0, 0, 0, 224}
+
+TIMELINE_EXPAND_MS :: u64(150)
+TIMELINE_TIP_FADE_MS :: u64(140)
+TIMELINE_SEEK_GLIDE_MS :: u64(130)
+
+Anim_Float :: struct {
+	from, to, value: f32,
+	started_ms:      u64,
+	duration_ms:     u64,
+	active:          bool,
+	initialized:     bool,
+}
+
+instant_animations: bool
+timeline_expand_anim: Anim_Float
+timeline_tip_anim: Anim_Float
+timeline_pos_anim: Anim_Float
+timeline_tip_ms: f64
+timeline_tip_shadow: clay.Color
+
+player_muted_icon := COLOR_MUTED
+player_dark_icon := COLOR_BACKGROUND
+timeline_tooltip_buf: [160]u8
+
+// Strong ease-out: cubic-bezier(0.23, 1, 0.32, 1).
+ease_out_strong :: proc(t: f32) -> f32 {
+	if t <= 0 {return 0}
+	if t >= 1 {return 1}
+	u := t
+	for _ in 0 ..< 5 {
+		inv := 1 - u
+		bx := 3 * inv * inv * u * 0.23 + 3 * inv * u * u * 0.32 + u * u * u
+		dbx := 3 * inv * inv * 0.23 + 6 * inv * u * (0.32 - 0.23) + 3 * u * u * (1 - 0.32)
+		if dbx < 1e-5 {break}
+		u = clamp(u - (bx - t) / dbx, 0, 1)
+	}
+	inv := 1 - u
+	return 1 - inv * inv * inv
+}
+
+anim_snap :: proc(a: ^Anim_Float, value: f32) {
+	a.from, a.to, a.value = value, value, value
+	a.active = false
+	a.initialized = true
+}
+
+anim_step :: proc(a: ^Anim_Float, target: f32, duration_ms: u64, now: u64) -> f32 {
+	if !a.initialized {
+		anim_snap(a, target)
+		return target
+	}
+	if target != a.to {
+		if duration_ms == 0 || instant_animations {
+			anim_snap(a, target)
+			return target
+		}
+		a.from = a.value
+		a.to = target
+		a.started_ms = now
+		a.duration_ms = duration_ms
+		a.active = true
+	}
+	if !a.active {return a.value}
+	elapsed := now >= a.started_ms ? now - a.started_ms : 0
+	if elapsed >= a.duration_ms {
+		a.value = a.to
+		a.active = false
+		return a.value
+	}
+	t := f32(elapsed) / f32(a.duration_ms)
+	a.value = a.from + (a.to - a.from) * ease_out_strong(t)
+	return a.value
+}
+
+reset_timeline_animations :: proc() {
+	timeline_expand_anim = {}
+	timeline_tip_anim = {}
+	timeline_pos_anim = {}
+	timeline_tip_ms = 0
+}
+
+timeline_animating :: proc() -> bool {
+	if browsing || !player_controls_visible() {return false}
+	return timeline_expand_anim.active || timeline_tip_anim.active || timeline_pos_anim.active
+}
+
+player_control_available :: proc(ctrl: Player_Menu) -> bool {
+	switch ctrl {
+	case .None:
+		return false
+	case .Speed:
+		return player_rate_supported()
+	case .Audio:
+		return len(player_audio_tracks) > 1
+	case .Subtitles:
+		return len(player_subtitles) > 0
+	case .Quality:
+		return len(player_qualities) > 1
+	}
+	return false
+}
+
+visible_player_controls :: proc(buf: ^[4]Player_Menu) -> []Player_Menu {
+	n := 0
+	for ctrl in PLAYER_CONTROLS {
+		if player_control_available(ctrl) {
+			buf[n] = ctrl
+			n += 1
+		}
+	}
+	return buf[:n]
+}
+
+player_key :: proc(code: sdl.Keycode) {
+	if player_menu_open() {
+		player_menu_key(code)
+		return
+	}
+	switch code {
+	case sdl.K_MEDIA_PLAY_PAUSE:
+		_ = player_pause(!paused)
+		show_player_controls()
+		dirty = true
+		return
+	case sdl.K_MEDIA_PLAY:
+		_ = player_pause(false)
+		show_player_controls()
+		dirty = true
+		return
+	case sdl.K_MEDIA_PAUSE:
+		_ = player_pause(true)
+		show_player_controls()
+		dirty = true
+		return
+	case sdl.K_MEDIA_REWIND, sdl.K_MEDIA_FAST_FORWARD:
+		player_focus = .Timeline
+		queue_seek(code == sdl.K_MEDIA_FAST_FORWARD ? 10000 : -10000)
+		show_player_controls()
+		dirty = true
+		return
+	case sdl.K_M, sdl.K_MENU, sdl.K_APPLICATION:
+		if len(player_qualities) > 1 {
+			open_player_menu(.Quality)
+		} else {
+			player_focus = .Timeline
+			show_player_controls()
+			dirty = true
+		}
+		return
+	}
+
+	if !player_controls_visible() {
+		switch code {
+		case sdl.K_ESCAPE, sdl.K_AC_BACK:
+			return_to_grid = true
+		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
+			player_focus = .Timeline
+			_ = player_pause(!paused)
+			show_player_controls()
+		case sdl.K_LEFT, sdl.K_RIGHT:
+			player_focus = .Timeline
+			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
+			show_player_controls()
+		case sdl.K_UP, sdl.K_DOWN:
+			player_focus = .Timeline
+			show_player_controls()
+		}
+		dirty = true
+		return
+	}
+
+	if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {
+		hide_player_controls()
+		return
+	}
+
+	show_player_controls()
+	switch player_focus {
+	case .Timeline:
+		switch code {
+		case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+			_ = player_pause(!paused)
+		case sdl.K_LEFT, sdl.K_RIGHT:
+			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
+		case sdl.K_UP:
+			if player_channel_id != "" {player_focus = .Channel}
+		case sdl.K_DOWN:
+			buf: [4]Player_Menu
+			ctrls := visible_player_controls(&buf)
+			if len(ctrls) > 0 {
+				player_focus = .Controls
+				if !player_control_available(player_control_cursor) {
+					player_control_cursor = ctrls[0]
+				}
+			}
+		}
+	case .Controls:
+		buf: [4]Player_Menu
+		ctrls := visible_player_controls(&buf)
+		if len(ctrls) == 0 {
+			player_focus = .Timeline
+			dirty = true
+			return
+		}
+		cur, found := slice.linear_search(ctrls, player_control_cursor)
+		if !found {cur = 0}
+		switch code {
+		case sdl.K_LEFT:
+			player_control_cursor = ctrls[max(0, cur - 1)]
+		case sdl.K_RIGHT:
+			player_control_cursor = ctrls[min(len(ctrls) - 1, cur + 1)]
+		case sdl.K_UP:
+			player_focus = .Timeline
+		case sdl.K_DOWN:
+			if !paused {hide_player_controls(); return}
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			open_player_menu(ctrls[cur])
+		case sdl.K_SPACE:
+			_ = player_pause(!paused)
+		}
+	case .Channel:
+		switch code {
+		case sdl.K_DOWN:
+			player_focus = .Timeline
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			open_player_channel()
+		case sdl.K_SPACE:
+			_ = player_pause(!paused)
+		}
+	}
+	dirty = true
 }
 
 controls_pointer :: proc(
@@ -152,14 +370,30 @@ controls_pointer :: proc(
 		}
 		return
 	}
-	if quality_menu {
-		quality_menu_pointer(renderer, activate)
+	if player_menu_open() {
+		player_menu_pointer(renderer, activate)
 		return
 	}
 	if activate {
 		if clay.PointerOver(clay.ID("player-channel")) {open_player_channel(); return}
+		if clay.PointerOver(clay.ID("player-toggle")) {
+			_ = player_pause(!paused)
+			return
+		}
+		if clay.PointerOver(clay.ID("rate")) {
+			if player_menu == .Speed {close_player_menu()} else {open_player_menu(.Speed)}
+			return
+		}
+		if clay.PointerOver(clay.ID("player-audio")) {
+			if player_menu == .Audio {close_player_menu()} else {open_player_menu(.Audio)}
+			return
+		}
+		if clay.PointerOver(clay.ID("player-subtitles")) {
+			if player_menu == .Subtitles {close_player_menu()} else {open_player_menu(.Subtitles)}
+			return
+		}
 		if clay.PointerOver(clay.ID("quality")) {
-			open_quality_menu()
+			if player_menu == .Quality {close_player_menu()} else {open_player_menu(.Quality)}
 			return
 		}
 		if duration_ms > 0 && timeline_hovered() {
@@ -169,9 +403,6 @@ controls_pointer :: proc(
 				seek_to(f64(fraction) * duration_ms)
 				return
 			}
-		}
-		for button in control_buttons {
-			if clay.PointerOver(clay.ID(button.id)) {key(button.key); break}
 		}
 	}
 }
@@ -186,13 +417,72 @@ player_channel_button :: proc() {
 		) {}
 		return
 	}
-	avatar_button(
-		clay.ID("player-channel"),
-		player_channel_avatar,
-		PLAYER_AVATAR_SIZE,
-		8,
-		COLOR_BADGE[3],
-	)
+	focused := player_focus == .Channel && !player_menu_open()
+	hovered := clay.PointerOver(clay.ID("player-channel"))
+	size := scaled(PLAYER_AVATAR_SIZE + 2 * 8)
+	if clay.UI(clay.ID("player-channel"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingFixed(size), height = clay.SizingFixed(size)},
+			padding = clay.PaddingAll(spacing(focused ? 3 : 8)),
+			childAlignment = {x = .Center, y = .Center},
+		},
+		backgroundColor = focused ? COLOR_TEXT : hovered ? {COLOR_TRACK[0], COLOR_TRACK[1], COLOR_TRACK[2], COLOR_BADGE[3]} : clay.Color{},
+		cornerRadius = clay.CornerRadiusAll(size / 2),
+	},
+	) {
+		draw_avatar :: proc() {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {
+						width = clay.SizingFixed(scaled(PLAYER_AVATAR_SIZE)),
+						height = clay.SizingFixed(scaled(PLAYER_AVATAR_SIZE)),
+					},
+				},
+				image = {imageData = rawptr(player_channel_avatar)},
+				backgroundColor = player_channel_avatar == nil ? COLOR_SURFACE : clay.Color{},
+				cornerRadius = clay.CornerRadiusAll(scaled(PLAYER_AVATAR_SIZE / 2)),
+			},
+			) {}
+		}
+		if focused {
+			inner := size - 2 * scaled(3)
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingFixed(inner), height = clay.SizingFixed(inner)},
+					padding = clay.PaddingAll(spacing(5)),
+					childAlignment = {x = .Center, y = .Center},
+				},
+				backgroundColor = COLOR_SURFACE,
+				cornerRadius = clay.CornerRadiusAll(inner / 2),
+			},
+			) {draw_avatar()}
+		} else {
+			draw_avatar()
+		}
+		if (focused || hovered) && selected >= 0 && selected < len(catalog.videos) {
+			ch_name := catalog.videos[selected].channel
+			if ch_name != "" {
+				if clay.UI(clay.ID("player-channel-tooltip"))(
+				{
+					layout = {padding = padding(16, 16, 8, 8)},
+					userData = &POPUP_SHADOW,
+					backgroundColor = COLOR_TEXT,
+					cornerRadius = clay.CornerRadiusAll(scaled(8)),
+					floating = {
+						attachTo = .Parent,
+						attachment = {element = .RightCenter, parent = .LeftCenter},
+						offset = {-scaled(16), 0},
+						zIndex = 6,
+						pointerCaptureMode = .Passthrough,
+					},
+				},
+				) {label(ch_name, .Small, COLOR_BACKGROUND)}
+			}
+		}
+	}
 }
 
 TIMELINE_ALPHA :: 204 // 80% opacity; keep the knob solid.
@@ -203,20 +493,24 @@ TIMELINE_KNOB :: 18
 TIMELINE_KNOB_HOVER :: 28
 
 player_control_hovered :: proc() -> bool {
-	if clay.PointerOver(clay.ID("player-channel")) ||
-	   clay.PointerOver(clay.ID("quality")) ||
-	   (duration_ms > 0 && timeline_hovered()) {return true}
-	for button in control_buttons {
-		if clay.PointerOver(clay.ID(button.id)) {return true}
-	}
-	return false
+	return(
+		clay.PointerOver(clay.ID("player-channel")) ||
+		clay.PointerOver(clay.ID("player-toggle")) ||
+		clay.PointerOver(clay.ID("rate")) ||
+		clay.PointerOver(clay.ID("player-audio")) ||
+		clay.PointerOver(clay.ID("player-subtitles")) ||
+		clay.PointerOver(clay.ID("quality")) ||
+		(duration_ms > 0 && timeline_hovered()) \
+	)
 }
 
-timeline_hovered :: proc() -> bool {return(
-		clay.PointerOver(clay.ID("timeline")) ||
-		clay.PointerOver(clay.ID("timeline-knob")) ||
-		seek_preview.active \
-	)}
+timeline_pointer_hovered :: proc() -> bool {
+	return clay.PointerOver(clay.ID("timeline")) || clay.PointerOver(clay.ID("timeline-knob"))
+}
+
+timeline_hovered :: proc() -> bool {
+	return timeline_pointer_hovered() || seek_preview.active || seek_pending.active
+}
 
 // The track width depends on the labels beside it, so spans are fractions of
 // the track. A floating row fills the track, and a spacer moves each span.
@@ -248,19 +542,161 @@ timeline_span :: proc(
 				},
 			},
 			backgroundColor = fill,
-			cornerRadius = clay.CornerRadiusAll(rounded ? height / 2 : 0),
+			// Small non-zero radius keeps sharp corners while using the same AA edge rasterizer as the track.
+			cornerRadius = clay.CornerRadiusAll(rounded ? height / 2 : 0.01),
 		},
 		) {}
 	}
 }
 
+@(private = "file")
+timeline_chapter_divider :: proc(index: int, start_ms: f64, height: f32) {
+	gap_w := max(f32(2), scaled(4))
+	if clay.UI()(
+	{
+		layout = {sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})}},
+		floating = {
+			attachTo = .Parent,
+			offset = {-gap_w / 2, 0},
+			zIndex = 3,
+			pointerCaptureMode = .Passthrough,
+		},
+	},
+	) {
+		if clay.UI()(
+		{layout = {sizing = {width = clay.SizingPercent(f32(start_ms / duration_ms))}}},
+		) {}
+		if clay.UI(clay.ID("chapter-gap", u32(index)))(
+		{
+			layout = {
+				sizing = {width = clay.SizingFixed(gap_w), height = clay.SizingFixed(height)},
+			},
+			backgroundColor = CHAPTER_GAP_COLOR,
+			cornerRadius = clay.CornerRadiusAll(0.01),
+		},
+		) {}
+	}
+}
+
+@(private = "file")
+timeline_tooltip :: proc(display_pos_ms: f64, now: u64) {
+	if duration_ms <= 0 {
+		anim_snap(&timeline_tip_anim, 0)
+		return
+	}
+	box := clay.GetElementData(clay.ID("timeline")).boundingBox
+	if box.width <= 0 {return}
+	active := timeline_hovered()
+	if active {
+		if seek_preview.active {
+			timeline_tip_ms = seek_preview.target_ms
+		} else if seek_pending.active {
+			timeline_tip_ms = seek_pending.target_ms
+		} else if timeline_pointer_hovered() {
+			ptr := clay.GetPointerState().position
+			frac := clamp((ptr[0] - box.x) / box.width, 0, 1)
+			timeline_tip_ms = f64(frac) * duration_ms
+		}
+	}
+	tip_t := anim_step(&timeline_tip_anim, active ? 1 : 0, TIMELINE_TIP_FADE_MS, now)
+	if tip_t <= 0.01 {return}
+
+	label_ms := clamp(timeline_tip_ms, 0, duration_ms)
+	pos_ms :=
+		seek_pending.active && !seek_preview.active && !timeline_pointer_hovered() ? clamp(display_pos_ms, 0, duration_ms) : label_ms
+	secs := i64(max(0, label_ms) / 1000)
+	time_buf: [16]u8
+	time_str :=
+		secs >= 3600 ? fmt.bprintf(time_buf[:], "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60) : fmt.bprintf(time_buf[:], "%02d:%02d", secs / 60, secs % 60)
+	tooltip_text: string
+	if _, ch, ok := chapter_at(label_ms); ok && ch.title != "" {
+		tooltip_text = fmt.bprintf(timeline_tooltip_buf[:], "%s · %s", time_str, ch.title)
+	} else {
+		tooltip_text = fmt.bprintf(timeline_tooltip_buf[:], "%s", time_str)
+	}
+	// Measure exact pill width so the tooltip stays centered on the knob across the full track.
+	max_tip_w := min(box.width, scaled(560))
+	pad_x := scaled(14)
+	tip_w := min(max_tip_w, scaled(76))
+	if fonts[.Caption] != nil && len(tooltip_text) > 0 {
+		tw: c.int
+		if ttf.GetStringSize(
+			fonts[.Caption],
+			raw_data(tooltip_text),
+			c.size_t(len(tooltip_text)),
+			&tw,
+			nil,
+		) {
+			tip_w = min(max_tip_w, f32(tw) + 2 * pad_x)
+		}
+	}
+	half_w := tip_w * 0.5
+	frac := f32(pos_ms / duration_ms)
+	// Clamp to the screen margins, not the narrow timeline edges, so the tooltip
+	// stays centered over the knob across the full length of the track.
+	screen_pad := scaled(48)
+	min_x := screen_pad + half_w
+	max_x := view_width - screen_pad - half_w
+	knob_x := box.x + frac * box.width
+	offset_x := clamp(knob_x, min_x, max(min_x, max_x)) - box.x
+	lift := scaled(6) * (1 - tip_t)
+	bg := COLOR_SURFACE
+	bg[3] = COLOR_SURFACE[3] * tip_t
+	fg := COLOR_TEXT
+	fg[3] = COLOR_TEXT[3] * tip_t
+	timeline_tip_shadow = {0, 0, 0, POPUP_SHADOW[3] * tip_t}
+	if clay.UI(clay.ID("timeline-tooltip"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingFit({max = max_tip_w})},
+			padding = padding(14, 14, 6, 6),
+			childAlignment = {x = .Center, y = .Center},
+		},
+		userData = &timeline_tip_shadow,
+		backgroundColor = bg,
+		cornerRadius = clay.CornerRadiusAll(scaled(10)),
+		floating = {
+			attachTo = .Parent,
+			attachment = {element = .CenterBottom, parent = .LeftTop},
+			offset = {offset_x, -scaled(8) + lift},
+			zIndex = 8,
+			pointerCaptureMode = .Passthrough,
+		},
+	},
+	) {
+		if clay.UI()(
+		{layout = {sizing = {width = clay.SizingFit({})}}, clip = {horizontal = true}},
+		) {
+			label(tooltip_text, .Caption, fg)
+		}
+	}
+}
+
 // The track is wide and the knob marks the position; a click seeks to it.
 timeline_bar :: proc() {
+	now := sdl.GetTicks()
 	track_color := COLOR_TRACK
 	track_color[3] = TIMELINE_ALPHA
-	hovered := timeline_hovered()
-	height := scaled(hovered ? TIMELINE_TRACK_HOVER : TIMELINE_TRACK)
-	knob := scaled(hovered ? TIMELINE_KNOB_HOVER : TIMELINE_KNOB)
+	expand := anim_step(&timeline_expand_anim, timeline_hovered() ? 1 : 0, TIMELINE_EXPAND_MS, now)
+	height := scaled(TIMELINE_TRACK + (TIMELINE_TRACK_HOVER - TIMELINE_TRACK) * expand)
+	knob := scaled(TIMELINE_KNOB + (TIMELINE_KNOB_HOVER - TIMELINE_KNOB) * expand)
+
+	raw_pos := duration_ms > 0 ? clamp(shown_position(), 0, duration_ms) : 0
+	position: f64
+	if duration_ms > 0 {
+		if seek_pending.active && !seek_preview.active {
+			position = f64(
+				anim_step(&timeline_pos_anim, f32(raw_pos), TIMELINE_SEEK_GLIDE_MS, now),
+			)
+		} else {
+			anim_snap(&timeline_pos_anim, f32(raw_pos))
+			position = raw_pos
+		}
+		position = clamp(position, 0, duration_ms)
+	} else {
+		anim_snap(&timeline_pos_anim, 0)
+	}
+
 	if clay.UI(clay.ID("timeline"))(
 	{
 		layout = {
@@ -272,6 +708,7 @@ timeline_bar :: proc() {
 		},
 	},
 	) {
+		timeline_tooltip(position, now)
 		if clay.UI(clay.ID("timeline-track"))(
 		{
 			layout = {sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(height)}},
@@ -288,20 +725,23 @@ timeline_bar :: proc() {
 					if sb.can_skip(segment, duration_ms) {
 						timeline_span(
 							clay.ID("sponsor-marker", u32(i)),
-							segment.start_ms,
-							segment.end_ms,
+							max(0, segment.start_ms),
+							min(duration_ms, segment.end_ms),
 							height,
 							COLOR_SPONSOR,
 							2,
-							rounded = false,
+							false,
 						)
 					}
 				}
-				position := clamp(shown_position(), 0, duration_ms)
-				// Progress stays above markers, including when paused inside a segment.
-				timeline_span(clay.ID("timeline-progress"), 0, position, height, COLOR_ACCENT, 3)
-				// The spacer ends at the position. Shift the row left by half a
-				// knob, so the knob centre marks the position.
+				if position >
+				   0 {timeline_span(clay.ID("timeline-progress"), 0, position, height, COLOR_ACCENT, 2)}
+				if len(player_chapters) >= 2 {
+					for ch, i in player_chapters {
+						if i == 0 || ch.start_ms <= 0 || ch.start_ms >= duration_ms {continue}
+						timeline_chapter_divider(i, ch.start_ms, height)
+					}
+				}
 				if clay.UI()(
 				{
 					layout = {
@@ -349,6 +789,64 @@ digits_label :: proc(text: string, color: clay.Color = COLOR_TEXT) {
 	) {label(text, .Body, color)}
 }
 
+@(private = "file")
+player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu, lit: bool) {
+	focused := (player_focus == .Controls && player_control_cursor == ctrl) || player_menu == ctrl
+	hovered := clay.PointerOver(id)
+	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : STEPPER_FILL
+	tint: ^clay.Color
+	if focused {
+		tint = &player_dark_icon
+	} else if !lit && !hovered {
+		tint = &player_muted_icon
+	}
+	if clay.UI(id)(
+	{
+		layout = {
+			sizing = {
+				width = clay.SizingFixed(scaled(PLAYER_PILL_HEIGHT)),
+				height = clay.SizingFixed(scaled(PLAYER_PILL_HEIGHT)),
+			},
+			childAlignment = {x = .Center, y = .Center},
+		},
+		backgroundColor = bg,
+		cornerRadius = clay.CornerRadiusAll(scaled(PLAYER_PILL_HEIGHT / 2)),
+	},
+	) {icon(glyph, 26, tint)}
+}
+
+@(private = "file")
+player_text_pill :: proc(
+	id: clay.ElementId,
+	text: string,
+	ctrl: Player_Menu,
+	selectable: bool,
+	lit: bool,
+) {
+	focused :=
+		selectable &&
+		((player_focus == .Controls && player_control_cursor == ctrl) || player_menu == ctrl)
+	hovered := selectable && clay.PointerOver(id)
+	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
+	fg := focused ? COLOR_BACKGROUND : (lit || hovered) ? COLOR_TEXT : COLOR_MUTED
+	if clay.UI(id)(
+	{
+		layout = {
+			sizing = {
+				width = clay.SizingFit({min = scaled(72)}),
+				height = clay.SizingFixed(scaled(PLAYER_PILL_HEIGHT)),
+			},
+			padding = padding(14, 14, 0, 0),
+			childAlignment = {x = .Center, y = .Center},
+		},
+		backgroundColor = bg,
+		cornerRadius = clay.CornerRadiusAll(scaled(PLAYER_PILL_HEIGHT / 2)),
+	},
+	) {
+		if text != "" {digits_label(text, fg)}
+	}
+}
+
 player_layout :: proc(elapsed, total, speed, quality: string) {
 	if clay.UI(clay.ID("root"))(
 	{
@@ -379,75 +877,65 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 			player_channel_button()
 		}
 		if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
-		// One row: time, timeline, duration, optional speed, and quality.
+		// Single compact row: play/pause, elapsed, timeline, total, speed, audio, subtitles, quality.
 		if clay.UI(clay.ID("controls"))(
 		{
 			layout = {
 				sizing = {width = clay.SizingGrow({})},
 				padding = padding(48, 48, 24, 32),
-				childGap = spacing(24),
+				childGap = spacing(18),
 				childAlignment = {y = .Center},
 			},
 		},
 		) {
-			digits_label(elapsed)
-			timeline_bar()
-			digits_label(total, COLOR_MUTED)
-			// The buttons step the rate that sits between them.
-			if speed != "" {
-				if clay.UI(clay.ID("rate"))(
-				{
-					layout = {
-						padding = clay.PaddingAll(spacing(STEPPER_INSET)),
-						childGap = spacing(4),
-						childAlignment = {y = .Center},
-					},
-					backgroundColor = STEPPER_FILL,
-					cornerRadius = clay.CornerRadiusAll(
-						scaled(STEPPER_BUTTON / 2 + STEPPER_INSET),
-					),
-				},
-				) {
-					control_button(SLOWER_BUTTON)
-					if clay.UI()(
-					{
-						layout = {
-							sizing = {width = clay.SizingFixed(scaled(104))},
-							childAlignment = {x = .Center, y = .Center},
-						},
-					},
-					) {digits_label(speed, COLOR_MUTED)}
-					control_button(FASTER_BUTTON)
-				}
-			}
-			// Reserve the quality slot before the media service reports it.
-			quality_hovered := clay.PointerOver(clay.ID("quality"))
-			selectable := len(player_qualities) > 1
-			quality_bg :=
-				quality_menu || (selectable && quality_hovered) ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
-			if clay.UI(clay.ID("quality"))(
+			toggle_hovered := clay.PointerOver(clay.ID("player-toggle"))
+			if clay.UI(clay.ID("player-toggle"))(
 			{
 				layout = {
 					sizing = {
-						width = clay.SizingFit({min = scaled(76)}),
-						height = clay.SizingFixed(scaled(STEPPER_BUTTON + 2 * STEPPER_INSET)),
+						width = clay.SizingFixed(scaled(PLAYER_PILL_HEIGHT)),
+						height = clay.SizingFixed(scaled(PLAYER_PILL_HEIGHT)),
 					},
-					padding = padding(14, 14, 0, 0),
+					padding = {left = paused ? spacing(3) : 0},
 					childAlignment = {x = .Center, y = .Center},
 				},
-				backgroundColor = quality_bg,
-				cornerRadius = clay.CornerRadiusAll(scaled(STEPPER_BUTTON / 2 + STEPPER_INSET)),
+				backgroundColor = toggle_hovered ? STEPPER_HOVER : STEPPER_FILL,
+				cornerRadius = clay.CornerRadiusAll(scaled(PLAYER_PILL_HEIGHT / 2)),
 			},
-			) {
-				if quality != "" {
-					digits_label(
-						quality,
-						quality_menu || (selectable && quality_hovered) ? COLOR_TEXT : COLOR_MUTED,
-					)
-				}
+			) {icon(paused ? .Play : .Pause, 24)}
+			digits_label(elapsed)
+			timeline_bar()
+			digits_label(total, COLOR_MUTED)
+			if speed != "" {
+				player_text_pill(clay.ID("rate"), speed, .Speed, true, rate != 1)
+			}
+			if len(player_audio_tracks) > 1 {
+				player_icon_pill(
+					clay.ID("player-audio"),
+					.Audio_Lines,
+					.Audio,
+					player_audio_index > 0,
+				)
+			}
+			if len(player_subtitles) > 0 {
+				player_icon_pill(
+					clay.ID("player-subtitles"),
+					.Captions,
+					.Subtitles,
+					player_subtitle_index >= 0,
+				)
+			}
+			if quality != "" {
+				player_text_pill(
+					clay.ID("quality"),
+					quality,
+					.Quality,
+					len(player_qualities) > 1,
+					false,
+				)
 			}
 		}
-		if quality_menu {quality_menu_layout()}
+		if player_menu_open() {player_menu_layout()}
 	}
 }
 
@@ -456,15 +944,24 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 PLAYER_CONTROLS_MS :: 3000
 controls_until: u64
 
-show_player_controls :: proc() {controls_until = sdl.GetTicks() + PLAYER_CONTROLS_MS}
+show_player_controls :: proc() {
+	player_controls_dismissed = false
+	controls_until = sdl.GetTicks() + PLAYER_CONTROLS_MS
+}
+
+hide_player_controls :: proc() {
+	player_controls_dismissed = true
+	controls_until = 0
+	player_focus = .Timeline
+	reset_timeline_animations()
+	dirty = true
+}
 
 player_controls_visible :: proc() -> bool {
+	if !loaded || player_menu_open() || seek_pending.active || seek_preview.active {return true}
+	if player_controls_dismissed {return false}
 	return(
 		paused ||
-		!loaded ||
-		quality_menu ||
-		seek_pending.active ||
-		seek_preview.active ||
 		sdl.GetTicks() < controls_until ||
 		clay.PointerOver(clay.ID("controls")) ||
 		clay.PointerOver(clay.ID("player-header")) \
@@ -474,5 +971,6 @@ player_controls_visible :: proc() -> bool {
 expire_player_controls :: proc() {
 	if browsing || controls_until == 0 || player_controls_visible() {return}
 	controls_until = 0
+	player_focus = .Timeline
 	dirty = true
 }

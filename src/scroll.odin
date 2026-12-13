@@ -58,7 +58,8 @@ autoscroll_moving :: proc() -> bool {
 scroll_animating :: proc() -> bool {return(
 		autoscroll_moving() ||
 		touch.inertia_active ||
-		view_settle_frames > 0 \
+		view_settle_frames > 0 ||
+		timeline_animating() \
 	)}
 
 update_autoscroll_cursor :: proc(renderer: ^sdl.Renderer, x, y: f32) {

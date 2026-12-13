@@ -7,7 +7,7 @@ import sdl "vendor:sdl3"
 
 // Remote presses move the knob at once. One seek follows the last press, so
 // a long jump does not restart the decoder for each step.
-SEEK_SETTLE_MS :: 500
+SEEK_SETTLE_MS :: 1000
 seek_pending: struct {
 	target_ms: f64,
 	at:        u64,

@@ -74,6 +74,9 @@ set_color :: proc(renderer: ^sdl.Renderer, color: clay.Color) -> bool {
 fill_rect :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, color: clay.Color) -> bool {
 	rect := rect
 	opaque := color[3] == 255
+	if overlay_surface != nil && !opaque {
+		return rounded_shape(renderer, rect, {}, color)
+	}
 	if opaque && !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_NONE) {return false}
 	defer if opaque {_ = sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND)}
 	return set_color(renderer, color) && sdl.RenderFillRect(renderer, &rect)
@@ -199,8 +202,8 @@ render :: proc(
 	if browsing {
 		apply_autoscroll(now)
 		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
-	} else if quality_menu && wheel != 0 {
-		if pos, limit, ok := scroll_bounds(clay.ID("quality-menu-scroll")); ok {
+	} else if player_menu_open() && wheel != 0 {
+		if pos, limit, ok := scroll_bounds(clay.ID("player-menu-scroll")); ok {
 			pos^ = clamp(pos^ + wheel * scaled(120), -limit, 0)
 		}
 	}
@@ -254,11 +257,11 @@ render :: proc(
 			commands = clay.EndLayout(0)
 		}
 	}
-	if !browsing && controls_visible && quality_menu && quality_focus_pending {
-		quality_focus_pending = false
+	if !browsing && controls_visible && player_menu_open() && player_menu_focus_pending {
+		player_menu_focus_pending = false
 		if reveal_scroll_item(
-			clay.ID("quality-menu-scroll"),
-			clay.ID("quality-option", u32(quality_menu_selected)),
+			clay.ID("player-menu-scroll"),
+			clay.ID("player-menu-option", u32(player_menu_selected)),
 		) {
 			clay.BeginLayout()
 			player_layout(elapsed, total, speed, quality)

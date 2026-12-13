@@ -175,8 +175,8 @@ touch_active_scroll_id :: proc() -> clay.ElementId {
 		if card_menu {return clay.ID("card-menu-scroll")}
 		if settings_open {return clay.ID("settings-scroll")}
 		if library_interactive() {return clay.ID("library-scroll")}
-	} else if quality_menu {
-		return clay.ID("quality-menu-scroll")
+	} else if player_menu_open() {
+		return clay.ID("player-menu-scroll")
 	}
 	return {}
 }
@@ -253,7 +253,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	}
 	touch_record_sample(point[1], touch_event_ns(tf))
 	if !browsing &&
-	   !quality_menu &&
+	   !player_menu_open() &&
 	   player_controls_visible() &&
 	   duration_ms > 0 &&
 	   timeline_hovered() {
@@ -350,7 +350,7 @@ touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bo
 	}
 	win_x, win_y, point, ok := touch_coords(renderer, tf.x, tf.y)
 	if !ok {return}
-	if !browsing && !quality_menu {
+	if !browsing && !player_menu_open() {
 		if !player_controls_visible() {
 			show_player_controls()
 		} else {

@@ -9,8 +9,8 @@ import img "vendor:sdl3/image"
 Icon :: enum {
 	Play,
 	Pause,
-	Slower,
-	Faster,
+	Audio_Lines,
+	Captions,
 	Account,
 	Search,
 	Subscriptions,
@@ -33,8 +33,8 @@ Icon :: enum {
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
 	.Pause             = #load("../app/icons/pause.svg"),
-	.Slower            = #load("../app/icons/minus.svg"),
-	.Faster            = #load("../app/icons/plus.svg"),
+	.Audio_Lines       = #load("../app/icons/audio-lines.svg"),
+	.Captions          = #load("../app/icons/captions.svg"),
 	.Account           = #load("../app/icons/user-round.svg"),
 	.Search            = #load("../app/icons/search.svg"),
 	.Subscriptions     = #load("../app/icons/gallery-vertical-end.svg"),

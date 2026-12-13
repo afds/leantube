@@ -76,7 +76,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		if event.wheel.which == sdl.TOUCH_MOUSEID {return}
 		card_press.active = false
 		stop_touch()
-		if browsing || quality_menu {
+		if browsing || player_menu_open() {
 			controls_pointer(renderer, event.wheel.mouse_x, event.wheel.mouse_y, false, false)
 			wheel = event.wheel.y
 			if event.wheel.direction == .FLIPPED {wheel = -wheel}

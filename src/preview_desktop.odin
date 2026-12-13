@@ -165,7 +165,7 @@ main :: proc() {
 	defer delete(memory)
 	when UI_SHOWCASE {run_showcase(
 			renderer,
-		)} else when UI_TEST {check_layout(renderer, surface)} else {
+		)} else when UI_TEST {instant_animations = true; check_layout(renderer, surface); instant_animations = false} else {
 		when !DEV_SMOKE {_ = load_config()}
 		if start_network() {
 			start_default_section(window)
@@ -581,8 +581,15 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		clay.GetElementData(clay.ID("timeline-track")).boundingBox.width <
 		legacy_track.boundingBox.width,
 	)
+	// Verify play/pause icon sits at the start before the timeline.
+	toggle_box := clay.GetElementData(clay.ID("player-toggle")).boundingBox
+	track_box := clay.GetElementData(clay.ID("timeline-track")).boundingBox
+	assert(
+		toggle_box.width > 0 && toggle_box.x < track_box.x,
+		"play/pause icon must sit at the start",
+	)
 	// Sample the fill outside each icon or avatar, before and after hover.
-	hover_ids := [3]string{"slower", "faster", "player-channel"}
+	hover_ids := [3]string{"player-toggle", "rate", "player-channel"}
 	background: [3]u8
 	for id, i in hover_ids {
 		box := clay.GetElementData(clay.ID(id)).boundingBox
@@ -615,13 +622,27 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 				nil,
 			),
 		)
-		color := id == "player-channel" ? COLOR_TRACK : STEPPER_HOVER
-		alpha := (id == "player-channel" ? COLOR_BADGE[3] : STEPPER_HOVER[3]) / 255
-		expected := color[0] * alpha + f32(background[i]) * (1 - alpha)
-		assert(
-			math.abs(f32(red) - expected) <= 2,
-			"player hover must blend with the picture behind it",
-		)
+		if id == "player-channel" {
+			alpha := COLOR_BADGE[3] / 255
+			expected := COLOR_TRACK[0] * alpha + f32(background[i]) * (1 - alpha)
+			assert(
+				math.abs(f32(red) - expected) <= 2,
+				"player channel hover must blend with the picture behind it",
+			)
+		} else {
+			// Idle pills use translucent black STEPPER_FILL; hover deepens to STEPPER_HOVER.
+			when WHITE_PREVIEW {
+				assert(
+					red < background[i],
+					"hovered control pill must darken cleanly on white preview",
+				)
+			} else {
+				assert(
+					red <= background[i],
+					"hovered control pill must not brighten black background",
+				)
+			}
+		}
 	}
 	clay.SetPointerState({-1, -1}, false)
 	assert(render(renderer))
@@ -641,8 +662,12 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!seek_pending.active && timeline.seek_target_ms == start + 30000)
 	model.seek_done(&timeline)
 	check_quality_ui(renderer, surface)
+	// Back hides visible controls first, then exits to grid on the second press.
+	assert(player_controls_visible())
 	key(sdl.K_AC_BACK)
-	assert(return_to_grid)
+	assert(!player_controls_visible() && !return_to_grid, "first back must hide controls")
+	key(sdl.K_AC_BACK)
+	assert(return_to_grid, "second back must exit player")
 	stop_playback()
 	assert(browsing && !return_to_grid)
 	snapshot(renderer, surface, "restored")

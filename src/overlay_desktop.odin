@@ -6,15 +6,17 @@ import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
 Overlay_State :: struct {
-	surface:       ^sdl.Surface,
-	renderer:      ^sdl.Renderer,
-	saved_assets:  Render_Assets,
-	saved_avatar:  ^sdl.Texture,
-	saved_scale:   f32,
-	fade_top:      [dynamic]u8,
-	fade_bot:      [dynamic]u8,
-	static_pushed: bool,
-	toast_pushed:  bool,
+	surface:        ^sdl.Surface,
+	renderer:       ^sdl.Renderer,
+	saved_assets:   Render_Assets,
+	saved_avatar:   ^sdl.Texture,
+	saved_scale:    f32,
+	fade_top:       [dynamic]u8,
+	fade_bot:       [dynamic]u8,
+	static_pushed:  bool,
+	toast_pushed:   bool,
+	sub_pushed:     bool,
+	tooltip_pushed: bool,
 }
 
 @(private = "file")
