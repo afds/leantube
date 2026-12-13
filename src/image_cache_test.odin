@@ -6,6 +6,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:sync/chan"
 import "core:testing"
 import "core:time"
@@ -15,11 +16,52 @@ image_cache_fetch_calls: int
 image_cache_status: int
 image_cache_fixture: []u8
 
+@(private = "file")
+avatar_test: struct {
+	mutex:      sync.Mutex,
+	lookups:    int,
+	missing:    int,
+	fetches:    int,
+	active:     int,
+	max_active: int,
+}
+
 image_cache_fetch :: proc(_: ^http.Client, _: string) -> (http.Response, http.Error) {
 	image_cache_fetch_calls += 1
 	bytes := make([dynamic]u8)
 	append(&bytes, ..image_cache_fixture)
 	return {status = auto_cast image_cache_status, body = bytes}, nil
+}
+
+@(private = "file")
+test_avatar_fetch :: proc(_: ^http.Client, _: string) -> (http.Response, http.Error) {
+	{
+		sync.guard(&avatar_test.mutex)
+		avatar_test.fetches += 1
+	}
+	bytes := make([dynamic]u8)
+	append(&bytes, ..image_cache_fixture)
+	return {status = 200, body = bytes}, nil
+}
+
+@(private = "file")
+test_avatar_lookup :: proc(_: ^http.Client, id, _: string) -> string {
+	{
+		sync.guard(&avatar_test.mutex)
+		avatar_test.active += 1
+		avatar_test.max_active = max(avatar_test.max_active, avatar_test.active)
+	}
+	time.sleep(5 * time.Millisecond)
+	{
+		sync.guard(&avatar_test.mutex)
+		avatar_test.active -= 1
+		if id == "UC-missing" {
+			avatar_test.missing += 1
+			return ""
+		}
+		avatar_test.lookups += 1
+	}
+	return fmt.aprintf("https://images.example/%s", id)
 }
 
 @(test)
@@ -250,4 +292,92 @@ image_cache_zero_budget_preserves_account_data :: proc(t: ^testing.T) {
 	defer delete(stored)
 	testing.expect(t, read_error == nil)
 	testing.expect_value(t, string(stored), "preserve me")
+}
+
+@(test)
+avatar_lookups_deduplicate_serialize_and_defer_offscreen_cards :: proc(t: ^testing.T) {
+	if !testing.expect(t, sdl.Init({.EVENTS})) {return}
+	defer sdl.Quit()
+	directory, error := os.make_directory_temp(
+		"/tmp",
+		"leantube-avatar-dedupe-",
+		context.allocator,
+	)
+	if !testing.expect(t, error == nil) {return}
+	defer {os.remove_all(directory); delete(directory)}
+	saved_directory := auth_directory
+	auth_directory = directory
+	defer {auth_directory = saved_directory}
+	fixture, read_error := os.read_entire_file("tests/ui/cover.webp", context.allocator)
+	if !testing.expect(t, read_error == nil) {return}
+	defer delete(fixture)
+	image_cache_fixture = fixture
+	defer {image_cache_fixture = nil}
+	{
+		sync.guard(&avatar_test.mutex)
+		avatar_test.lookups, avatar_test.missing, avatar_test.fetches = 0, 0, 0
+		avatar_test.active, avatar_test.max_active = 0, 0
+	}
+
+	network_results, _ = chan.create(chan.Chan(Network_Result), 16, context.allocator)
+	image_loader.avatar_lookup = test_avatar_lookup
+	image_loader.image_fetch = test_avatar_fetch
+	if !testing.expect(t, start_image_loader()) {stop_network(); return}
+	defer stop_network()
+
+	set_visible_images(0, 6)
+	heap := runtime.heap_allocator()
+	jobs := [7]Image_Request {
+		{source = strings.clone("UC-dup", heap), index = 0, target = 80},
+		{source = strings.clone("UC-dup", heap), index = 1, target = 80},
+		{source = strings.clone("UC-dup", heap), index = 2, target = 80},
+		{source = strings.clone("UC-second", heap), index = 3, target = 80},
+		{source = strings.clone("UC-missing", heap), index = 4, target = 80},
+		{source = strings.clone("UC-missing", heap), index = 5, target = 80},
+		{source = strings.clone("UC-far", heap), index = 30, target = 80},
+	}
+	queue_images(jobs[:], true)
+
+	got: [4]bool
+	started := time.tick_now()
+	for !(got[0] && got[1] && got[2] && got[3]) && time.tick_since(started) < 2 * time.Second {
+		result, ok := chan.try_recv(network_results)
+		if !ok {time.sleep(time.Millisecond); continue}
+		defer free_network_result(&result)
+		if result.index >= 0 && result.index < 4 {got[result.index] = result.surface != nil}
+	}
+	for time.tick_since(started) < 2 * time.Second {
+		drained := false
+		{
+			sync.guard(&image_loader.mutex)
+			drained = len(image_loader.pending) == 1 && !image_loader.avatar_lookup_active
+		}
+		if drained {break}
+		time.sleep(time.Millisecond)
+	}
+	testing.expect_value(t, got, [4]bool{true, true, true, true})
+	{
+		sync.guard(&avatar_test.mutex)
+		testing.expect_value(t, avatar_test.lookups, 2)
+		testing.expect_value(t, avatar_test.missing, 1)
+		testing.expect_value(t, avatar_test.fetches, 2)
+		testing.expect_value(t, avatar_test.max_active, 1)
+	}
+
+	// Scrolling the far card into view unlocks its single deferred lookup.
+	set_visible_images(28, 34)
+	far_got := false
+	started = time.tick_now()
+	for !far_got && time.tick_since(started) < 2 * time.Second {
+		result, ok := chan.try_recv(network_results)
+		if !ok {time.sleep(time.Millisecond); continue}
+		defer free_network_result(&result)
+		if result.index == 30 && result.surface != nil {far_got = true}
+	}
+	testing.expect(t, far_got)
+	{
+		sync.guard(&avatar_test.mutex)
+		testing.expect_value(t, avatar_test.lookups, 3)
+		testing.expect_value(t, avatar_test.fetches, 3)
+	}
 }
