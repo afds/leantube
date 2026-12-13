@@ -6,7 +6,6 @@ import yt "./youtube"
 import "core:fmt"
 import sdl "vendor:sdl3"
 
-DEV_SMOKE :: #config(DEV_SMOKE, false)
 POINTER_CARD_HOLD :: false
 DESKTOP_PLAYER_RECOVERIES :: 2
 desktop_recoveries: int
@@ -46,7 +45,7 @@ load_video :: proc(
 	position_ms: f64 = 0,
 	start_paused: bool = false,
 ) {
-	when !UI_TEST && !DEV_SMOKE {
+	when !UI_TEST {
 		if stream.url != "" {
 			resolving = false
 			video_id :=
@@ -151,7 +150,7 @@ load_video :: proc(
 start_video :: proc() {
 	if selected < 0 || selected >= len(catalog.videos) {return}
 	desktop_recoveries, desktop_recovery_at = 0, 0
-	when !ODIN_TEST && !UI_TEST && !DEV_SMOKE {
+	when !ODIN_TEST && !UI_TEST {
 		resolve_selected(model.video_resume_position(catalog.videos[selected]))
 		return
 	}
@@ -159,7 +158,7 @@ start_video :: proc() {
 	loaded = true
 	paused = true
 	duration_ms = catalog.videos[selected].duration_ms
-	// The host has no stream. Show a typical label so the layout reserves it.
+	// Offscreen tests have no stream. Show a typical label so the layout reserves it.
 	stream_width, stream_height = 3840, 2160
 	timeline = {
 		position_ms    = model.video_resume_position(catalog.videos[selected]),
@@ -190,64 +189,4 @@ stop_playback :: proc(from_recovery := false) {
 	library_focus_pending = true
 	if !from_recovery {desktop_recoveries, desktop_recovery_at = 0, 0}
 	dirty = true
-}
-
-window_hidden :: proc(window: ^sdl.Window) -> bool {
-	return window != nil && sdl.GetWindowFlags(window) & {.HIDDEN, .MINIMIZED, .OCCLUDED} != {}
-}
-
-run_dev :: proc(renderer: ^sdl.Renderer) {
-
-	assert(render(renderer), string(sdl.GetError()))
-	dirty = false
-	started := sdl.GetTicks()
-	window := sdl.GetRenderWindow(renderer)
-	for running {
-		hidden := window_hidden(window)
-		wheel: f32
-		event: sdl.Event
-		wait_ms := next_event_timeout_ms(sdl.GetTicks(), DEV_SMOKE ? 100 : -1, hidden)
-		if sdl.WaitEventTimeout(&event, wait_ms) {
-			for {
-				#partial switch event.type {
-				case .KEY_DOWN, .WINDOW_MOUSE_ENTER, .FINGER_DOWN:
-					_ = sdl.HideCursor()
-				case .MOUSE_MOTION:
-					if event.motion.which != sdl.TOUCH_MOUSEID &&
-					   (event.motion.xrel != 0 || event.motion.yrel != 0) {
-						_ = sdl.ShowCursor()
-					}
-				}
-				wheel += handle_event(renderer, event)
-				if !sdl.PollEvent(&event) {break}
-			}
-		}
-		if return_to_grid {stop_playback()}
-		apply_pending_quality(renderer)
-		poll_network(renderer)
-		poll_card_press(sdl.GetTicks())
-		poll_login_tick()
-		apply_pending_seek(sdl.GetTicks())
-		expire_player_controls()
-		expire_toast(sdl.GetTicks())
-		if timeline.seek_target_ms >= 0 {
-			timeline.position_ms = timeline.seek_target_ms
-			model.seek_done(&timeline)
-		}
-		hidden = window_hidden(window)
-		if !hidden && (dirty || loading_active() || scroll_animating()) {
-			assert(render(renderer, wheel), string(sdl.GetError()))
-			dirty = false
-		}
-		if DEV_SMOKE {
-			assert(sdl.GetTicks() - started < 15000, "native search UI startup timed out")
-			if !search_loading {
-				assert(len(catalog.videos) > 0, "native search returned no videos")
-				for texture in textures {
-					if texture !=
-					   nil {fmt.println("native search, cover upload, and Wayland UI passed"); return}
-				}
-			}
-		}
-	}
 }

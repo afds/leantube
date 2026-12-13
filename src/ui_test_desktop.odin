@@ -26,154 +26,54 @@ snapshot :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface, name: string) {
 	save_snapshot(surface, name)
 }
 
-main :: proc() {
-	if os.exists("app/fonts/Geist.ttf") {
-		app_directory = "app"
-	} else if home := os.get_env("HOME", context.allocator); home != "" {
-		app_directory = strings.concatenate({home, "/.local/share/leantube"})
-		delete(home)
-	} else {
-		app_directory = "app"
+seed_ui_test_catalog :: proc(renderer: ^sdl.Renderer) {
+	titles := [?]string {
+		"FLOW",
+		"Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film",
+		"café and a longer title for layout checks",
+		"Spring - Blender Open Movie 🐶 🚀 🇺🇦",
 	}
-	when UI_TEST || UI_SHOWCASE || DEV_SMOKE {
-		auth_directory = "build/dev"
-	} else {
-		if base, err := os.user_config_dir(context.temp_allocator); err == nil && base != "" {
-			auth_directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
-		}
-		if auth_directory == "" {auth_directory = "build/dev"}
-		if base, err := os.user_cache_dir(context.temp_allocator); err == nil && base != "" {
-			cache_directory = strings.concatenate(
-				{strings.trim_right(base, "/"), "/leantube/images"},
-			)
-		}
-	}
-	window: ^sdl.Window
-	surface: ^sdl.Surface
-	renderer: ^sdl.Renderer
-	defer {
-		if renderer != nil {sdl.DestroyRenderer(renderer)}
-		if surface != nil {sdl.DestroySurface(surface)}
-		if window != nil {sdl.DestroyWindow(window)}
-		sdl.Quit()
-	}
-	when !UI_TEST {
-		driver: cstring = UI_SHOWCASE ? "offscreen" : "wayland"
-		assert(sdl.SetHintWithPriority(sdl.HINT_VIDEO_DRIVER, driver, .OVERRIDE))
-		assert(sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2"))
-		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
-		assert(string(sdl.GetCurrentVideoDriver()) == string(driver))
-		is_tv := os.exists(AMLOGIC_VPU_CARD)
-		allow_opus_audio = true
-		playback_limits = {
-			{codec = "vp9", width = 3840, height = 2160, fps = 60},
-			{codec = "hevc", width = 3840, height = 2160, fps = 60},
-			{codec = "h264", width = 3840, height = 2160, fps = 60},
-			{
-				codec = "av1",
-				width = is_tv ? 0 : 3840,
-				height = is_tv ? 0 : 2160,
-				fps = is_tv ? 0 : 60,
+	count := 24
+	// Test an incomplete final row.
+	if os.args[1] == "1440p" {count -= 1}
+	resize(&textures, count)
+	resize(&card_avatars, count)
+	catalog.query = fmt.aprintf("local scrolling test · %d videos", count)
+	for i in 0 ..< count {
+		append(
+			&catalog.videos,
+			model.Video {
+				title = fmt.aprintf("video %02d · %s", i + 1, titles[i % len(titles)]),
+				cover_index = i,
+				id = i == 0 ? strings.clone("DN953UW8iJ8") : "",
+				duration_ms = 100000,
+				watched_percent = i == 0 ? 35 : i == 1 ? 100 : 0,
+				channel = i == 0 ? strings.clone("Theo - t3․gg") : fmt.aprintf("channel %02d", i + 1),
+				duration_label = model.time_label(100000),
 			},
-		}
-		win_flags: sdl.WindowFlags =
-			UI_SHOWCASE ? {} : is_tv ? {.FULLSCREEN, .HIGH_PIXEL_DENSITY} : {.RESIZABLE, .HIGH_PIXEL_DENSITY}
-		win_w: i32 = UI_SHOWCASE || is_tv ? 1920 : 1280
-		win_h: i32 = UI_SHOWCASE || is_tv ? 1080 : 720
-		assert(
-			sdl.CreateWindowAndRenderer("LeanTube", win_w, win_h, win_flags, &window, &renderer),
-			string(sdl.GetError()),
 		)
-		when !UI_SHOWCASE {
-			_ = sdl.SetRenderVSync(renderer, 1)
-			if is_tv {_ = sdl.HideCursor()}
-		}
-	} else {
-		width, height: i32 = 1920, 1080
-		if os.args[1] == "720p" {width, height = 1280, 720}
-		if os.args[1] == "1440p" {width, height = 2560, 1440}
-		if os.args[1] == "4k" {width, height, ui_scale = 3840, 2160, 2}
-		surface = sdl.CreateSurface(width, height, .RGBA32)
-		assert(surface != nil)
-		renderer = sdl.CreateSoftwareRenderer(surface)
-		assert(renderer != nil)
-	}
-	assert(sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND))
-	when UI_TEST {check_rounded_edges(renderer, surface)}
-	assert(open_text(renderer), string(sdl.GetError()))
-	defer close_text()
-	defer close_fade()
-	defer close_icons()
-	defer clear_catalog()
-	defer {
-		close_login_screen()
-		stop_network(); close_search(); delete(sponsor_segments)
-		clear_browse_history()
-		delete(browse_id); delete(browse_params); delete(browse_filter)
-	}
-	when UI_TEST {
-		titles := [?]string {
-			"FLOW",
-			"Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film",
-			"café and a longer title for layout checks",
-			"Spring - Blender Open Movie 🐶 🚀 🇺🇦",
-		}
-		count := 24
-		// Test an incomplete final row.
-		if UI_TEST && os.args[1] == "1440p" {count -= 1}
-		resize(&textures, count)
-		resize(&card_avatars, count)
-		catalog.query = fmt.aprintf("local scrolling test · %d videos", count)
-		for i in 0 ..< count {
-			append(
-				&catalog.videos,
-				model.Video {
-					title = fmt.aprintf("video %02d · %s", i + 1, titles[i % len(titles)]),
-					cover_index = i,
-					id = i == 0 ? strings.clone("DN953UW8iJ8") : "",
-					duration_ms = 100000,
-					watched_percent = i == 0 ? 35 : i == 1 ? 100 : 0,
-					channel = i == 0 ? strings.clone("Theo - t3․gg") : fmt.aprintf("channel %02d", i + 1),
-					duration_label = model.time_label(100000),
-				},
-			)
-			append(
-				&catalog.videos[i].actions,
-				model.Card_Action {
-					kind = .Browse,
-					label = strings.clone("Go to channel"),
-					target = strings.clone("UC-example"),
-				},
-			)
-			if i != 2 {card_avatars[i] = load_texture(renderer, "tests/ui/cover.webp")}
-			if UI_TEST && i == 1 {
-				textures[i] = load_texture(renderer, "tests/ui/cover.jpg")
-				assert(textures[i] != nil)
-				continue
-			}
-			if UI_TEST && i == 2 {continue} 	// A missing cover must retain its grid slot.
-			shade := u8(80 + i * 6)
-			pixels: [16 * 9][4]u8
-			for &pixel in pixels {pixel = {shade, shade, shade, 255}}
-			textures[i] = sdl.CreateTexture(renderer, .RGBA32, .STATIC, 16, 9)
+		append(
+			&catalog.videos[i].actions,
+			model.Card_Action {
+				kind = .Browse,
+				label = strings.clone("Go to channel"),
+				target = strings.clone("UC-example"),
+			},
+		)
+		if i != 2 {card_avatars[i] = load_texture(renderer, "tests/ui/cover.webp")}
+		if i == 1 {
+			textures[i] = load_texture(renderer, "tests/ui/cover.jpg")
 			assert(textures[i] != nil)
-			assert(sdl.UpdateTexture(textures[i], nil, raw_data(pixels[:]), 16 * 4))
-			assert(sdl.SetTextureBlendMode(textures[i], sdl.BLENDMODE_BLEND))
+			continue
 		}
-	}
-	memory := open_clay()
-	defer delete(memory)
-	when UI_SHOWCASE {run_showcase(
-			renderer,
-		)} else when UI_TEST {instant_animations = true; check_layout(renderer, surface); instant_animations = false} else {
-		when !DEV_SMOKE {_ = load_config()}
-		if start_network() {
-			start_default_section(window)
-		} else {
-			show_notice("Network unavailable")
-		}
-		run_dev(renderer)
-		if window != nil {_ = sdl.HideWindow(window)}
+		if i == 2 {continue} 	// A missing cover must retain its grid slot.
+		shade := u8(80 + i * 6)
+		pixels: [16 * 9][4]u8
+		for &pixel in pixels {pixel = {shade, shade, shade, 255}}
+		textures[i] = sdl.CreateTexture(renderer, .RGBA32, .STATIC, 16, 9)
+		assert(textures[i] != nil)
+		assert(sdl.UpdateTexture(textures[i], nil, raw_data(pixels[:]), 16 * 4))
+		assert(sdl.SetTextureBlendMode(textures[i], sdl.BLENDMODE_BLEND))
 	}
 }
 

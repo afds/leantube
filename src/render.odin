@@ -31,7 +31,7 @@ measure_text :: proc "c" (
 	) {running = false; return {}}
 	return {f32(width), f32(height)}
 }
-// The app and preview share one Clay context with the same limits.
+// All platforms share one Clay context with the same limits.
 open_clay :: proc() -> []u8 {
 	clay.SetMaxElementCount(8192)
 	clay.SetMaxMeasureTextCacheWordCount(32768)

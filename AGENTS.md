@@ -7,7 +7,7 @@
 - use native Wayland, Odin, Clay, and SDL3
 - select platform code with `#+build` tags, not file name suffixes. suffixes ignore the subtarget, so webOS and Android ARM32 would match the same files
     - webOS: `*_webos.odin` with `#+build linux:default arm32`
-    - Linux desktop and the host preview: `*_desktop.odin` with `#+build linux:default amd64, linux:default arm64`
+    - Linux desktop and ODROID: `*_desktop.odin` with `#+build linux:default amd64, linux:default arm64`
     - later: Android with `linux:android` and the web demo with `wasi`
 - use neutral UI colors; use the logo color only for accents
 - do not use semicolons in UI text

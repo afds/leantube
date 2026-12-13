@@ -36,7 +36,7 @@ check_login_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	poll_network(renderer)
 	snapshot(renderer, surface, "login")
-	assert(login_qr != nil, "the local preview must generate a real QR code")
+	assert(login_qr != nil, "login must generate a real QR code")
 	content := clay.GetElementData(clay.ID("login-content"))
 	code := clay.GetElementData(clay.ID("login-code"))
 	qr := clay.GetElementData(clay.ID("login-qr"))
