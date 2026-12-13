@@ -41,7 +41,6 @@ Range_Reader :: struct {
 	http3:                                         bool,
 	strict_h3:                                     bool,
 	receive_buffer_request, receive_buffer_actual: c.int,
-	max_recv_speed:                                i64,
 	is_cancelled:                                  Range_Cancel_Callback,
 	cancel_user:                                   rawptr,
 	on_attempt:                                    Range_Attempt_Callback,
@@ -267,9 +266,6 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	if r.low_speed_limit > 0 && r.low_speed_time > 0 {
 		curl.easy_setopt(r.handle, .LOW_SPEED_LIMIT, r.low_speed_limit) or_return
 		curl.easy_setopt(r.handle, .LOW_SPEED_TIME, r.low_speed_time) or_return
-	}
-	if r.max_recv_speed > 0 {
-		curl.easy_setopt(r.handle, .MAX_RECV_SPEED_LARGE, curl.off_t(r.max_recv_speed)) or_return
 	}
 	curl.easy_setopt(r.handle, .ACCEPT_ENCODING, cstring("identity")) or_return
 	curl.easy_setopt(r.handle, .WRITEFUNCTION, range_write) or_return
