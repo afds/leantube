@@ -25,7 +25,12 @@ next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = fa
 		clamp_deadline(&timeout, now, login_next_poll)
 	}
 	if seek_pending.active {clamp_deadline(&timeout, now, seek_pending.at + SEEK_SETTLE_MS)}
-	if !browsing && controls_until != 0 {clamp_deadline(&timeout, now, controls_until)}
+	if !browsing &&
+	   controls_until != 0 &&
+	   (!player_controls_visible() ||
+			   (loaded && !paused && !player_menu_open() && now < controls_until)) {
+		clamp_deadline(&timeout, now, controls_until)
+	}
 	if sub_wait := next_subtitle_wait_ms(timeline.position_ms); sub_wait >= 0 {
 		if timeout < 0 || sub_wait < timeout {timeout = sub_wait}
 	}

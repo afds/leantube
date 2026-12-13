@@ -348,6 +348,16 @@ playing_controls_hide_only_while_playing :: proc(t: ^testing.T) {
 	testing.expect(t, !player_controls_visible())
 	paused = true
 	testing.expect(t, player_controls_visible())
+	// Expired controls_until while paused must not force a 0ms busy-wait.
+	saved_dirty, saved_return := dirty, return_to_grid
+	saved_settle, saved_toast := view_settle_frames, toast_until
+	dirty, return_to_grid, view_settle_frames, toast_until = false, false, 0, 0
+	defer {
+		dirty, return_to_grid = saved_dirty, saved_return
+		view_settle_frames, toast_until = saved_settle, saved_toast
+	}
+	controls_until = 1000
+	testing.expect_value(t, next_event_timeout_ms(5000, 250), i32(250))
 	browsing, paused, controls_until = true, false, 0
 	expire_player_controls()
 	testing.expect_value(t, controls_until, u64(0))

@@ -68,6 +68,9 @@ run_android :: proc() {
 	_ = android.redirect_stdio_to_logcat("LeanTube")
 	_ = sdl.SetHint(sdl.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
 	_ = sdl.SetHint(sdl.HINT_RENDER_VSYNC, "1")
+	// SDL3's Android WaitEventTimeoutNS pushes POLL_SENTINEL inside its wait loop,
+	// which triggers LIFECYCLE_WAKE and turns idle waits into a 100% CPU spin.
+	_ = sdl.SetHint(sdl.HINT_POLL_SENTINEL, "0")
 	if sdl.IsTV() {
 		_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
 	}
