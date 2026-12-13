@@ -56,7 +56,7 @@ seed_ui_test_catalog :: proc(renderer: ^sdl.Renderer) {
 				duration_ms = 100000,
 				watched_percent = i == 0 ? 35 : i == 1 ? 100 : 0,
 				channel = i == 0 ? strings.clone("Theo - t3․gg") : fmt.aprintf("channel %02d", i + 1),
-				duration_label = model.time_label(100000),
+				duration_label = strings.clone("01:40"),
 			},
 		)
 		append(
@@ -376,7 +376,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 						cover_index = first_cover + i,
 						thumbnail_url = strings.clone("https://images.example/next-page"),
 						duration_ms = 100000,
-						duration_label = model.time_label(100000),
+						duration_label = strings.clone("01:40"),
 					},
 				)
 			}

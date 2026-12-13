@@ -752,10 +752,8 @@ timeline_tooltip :: proc(display_pos_ms: f64, now: u64) {
 	label_ms := clamp(timeline_tip_ms, 0, duration_ms)
 	pos_ms :=
 		seek_pending.active && !seek_preview.active && !timeline_pointer_hovered() ? clamp(display_pos_ms, 0, duration_ms) : label_ms
-	secs := i64(max(0, label_ms) / 1000)
 	time_buf: [16]u8
-	time_str :=
-		secs >= 3600 ? fmt.bprintf(time_buf[:], "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60) : fmt.bprintf(time_buf[:], "%02d:%02d", secs / 60, secs % 60)
+	time_str := model.format_time(time_buf[:], label_ms)
 	tooltip_text: string
 	if _, ch, ok := chapter_at(label_ms); ok && ch.title != "" {
 		tooltip_text = fmt.bprintf(timeline_tooltip_buf[:], "%s · %s", time_str, ch.title)

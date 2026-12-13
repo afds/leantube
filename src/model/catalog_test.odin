@@ -9,10 +9,9 @@ time_labels_handle_hours_and_unknown_duration :: proc(t: ^testing.T) {
 		ms:             f64,
 		zero, expected: string,
 	}{{0, "00:00", "00:00"}, {0, "--:--", "--:--"}, {3661000, "00:00", "1:01:01"}}
+	buf: [16]u8
 	for c in cases {
-		label := time_label(c.ms, c.zero)
-		testing.expect_value(t, label, c.expected)
-		delete(label)
+		testing.expect_value(t, format_time(buf[:], c.ms, c.zero), c.expected)
 	}
 }
 

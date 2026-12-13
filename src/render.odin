@@ -193,10 +193,9 @@ render :: proc(
 	}
 	if clear_background &&
 	   (!set_color(renderer, color) || !sdl.RenderClear(renderer)) {return false}
-	// Clay borrows these strings until the render commands have been drawn.
+	// Clay borrows these stack strings until the render commands have been drawn.
+	elapsed_buf, total_buf, speed_buf: [16]u8
 	elapsed, total, speed, quality: string
-	// quality is a static label and must not be freed.
-	defer {delete(elapsed); delete(total); delete(speed)}
 	// Each scroll update must have a layout. Idle updates without layouts
 	// make Clay discard the container and its saved scroll position.
 	// Clay multiplies scrollDelta by 10px, so scale wheel notches to ~120 display px.
@@ -215,10 +214,10 @@ render :: proc(
 	if browsing {
 		grid_layout()
 	} else if controls_visible {
-		elapsed = model.time_label(shown_position())
-		total = model.time_label(duration_ms, "--:--")
+		elapsed = model.format_time(elapsed_buf[:], shown_position())
+		total = model.format_time(total_buf[:], duration_ms, "--:--")
 		quality = model.quality_label(stream_width, stream_height)
-		if player_rate_supported() {speed = fmt.aprintf("%g×", rate)}
+		if player_rate_supported() {speed = fmt.bprintf(speed_buf[:], "%g×", rate)}
 		player_layout(elapsed, total, speed, quality)
 	}
 	toast_layout()
@@ -227,33 +226,27 @@ render :: proc(
 	   !overlay_external_fades &&
 	   (!player_fade(renderer, "player-header", true, scaled(32)) ||
 			   !player_fade(renderer, "controls", false, scaled(80))) {return false}
-	if browsing && library_focus_pending {
-		library_focus_pending = false
-		if reveal_selected_video() {
-			clay.BeginLayout()
-			grid_layout()
-			toast_layout()
-			commands = clay.EndLayout(0)
+	if browsing {
+		relayout := false
+		if library_focus_pending {
+			library_focus_pending = false
+			relayout |= reveal_selected_video()
 		}
-	}
-	if browsing && card_menu && card_menu_focus_pending {
-		card_menu_focus_pending = false
-		if reveal_scroll_item(
-			clay.ID("card-menu-scroll"),
-			clay.ID("card-action", u32(card_menu_selected)),
-		) {
-			clay.BeginLayout()
-			grid_layout()
-			toast_layout()
-			commands = clay.EndLayout(0)
+		if card_menu && card_menu_focus_pending {
+			card_menu_focus_pending = false
+			relayout |= reveal_scroll_item(
+				clay.ID("card-menu-scroll"),
+				clay.ID("card-action", u32(card_menu_selected)),
+			)
 		}
-	}
-	if browsing && settings_open && settings_focus_pending {
-		settings_focus_pending = false
-		if reveal_scroll_item(
-			clay.ID("settings-scroll"),
-			clay.ID("settings-row", u32(settings_selected)),
-		) {
+		if settings_open && settings_focus_pending {
+			settings_focus_pending = false
+			relayout |= reveal_scroll_item(
+				clay.ID("settings-scroll"),
+				clay.ID("settings-row", u32(settings_selected)),
+			)
+		}
+		if relayout {
 			clay.BeginLayout()
 			grid_layout()
 			toast_layout()

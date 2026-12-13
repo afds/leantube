@@ -235,12 +235,13 @@ sort_latest :: proc(videos: []Video) {
 	})
 }
 
-time_label :: proc(ms: f64, zero: string = "00:00") -> string {
-	if ms <= 0 {return strings.clone(zero)}
+format_time :: proc(buf: []u8, ms: f64, zero: string = "00:00") -> string {
+	if ms <= 0 {return zero}
 	seconds := i64(ms / 1000)
-	if seconds >=
-	   3600 {return fmt.aprintf("%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)}
-	return fmt.aprintf("%02d:%02d", seconds / 60, seconds % 60)
+	if seconds >= 3600 {
+		return fmt.bprintf(buf, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+	}
+	return fmt.bprintf(buf, "%02d:%02d", seconds / 60, seconds % 60)
 }
 
 // Channel entries in the subscribed channels list carry a UC browse ID and no video ID.

@@ -145,7 +145,7 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 						title = strings.clone("Linus Tech Tips · local search check"),
 						channel = strings.clone("Linus Tech Tips"),
 						duration_ms = 100000,
-						duration_label = model.time_label(100000),
+						duration_label = strings.clone("01:40"),
 					},
 				)
 			}
