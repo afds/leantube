@@ -312,7 +312,7 @@ draw_subtitles :: proc(renderer: ^sdl.Renderer, controls_visible: bool) -> bool 
 	w := f32(render_assets.sub_w)
 	h := f32(render_assets.sub_h)
 	x := math.round((view_width - w) / 2)
-	bottom_margin := scaled(controls_visible ? 140 : 34)
+	bottom_margin := scaled(controls_visible ? 140 : 48)
 	y := math.round(max(scaled(32), view_height - bottom_margin - h))
 
 	dst := sdl.FRect{x, y, w, h}

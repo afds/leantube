@@ -98,3 +98,51 @@ parse_chapters_rejects_incomplete_lists :: proc(t: ^testing.T) {
 	defer chapters_destroy(&single)
 	testing.expect_value(t, len(single), 0)
 }
+
+@(test)
+parse_subtitles_formats_word_timed_json3_and_long_manual_lines :: proc(t: ^testing.T) {
+	// Word-timed json3 (YouTube ASR): splits on pauses, respects title abbreviations,
+	// balances 2-line cues around the 37-char target, and extends short cues to readable duration.
+	asr := `{"events":[
+		{"tStartMs":1000,"dDurationMs":5000,"segs":[
+			{"utf8":"Dr."},
+			{"utf8":" Smith","tOffsetMs":250},
+			{"utf8":" measured","tOffsetMs":500},
+			{"utf8":" everything,","tOffsetMs":800},
+			{"utf8":" then","tOffsetMs":1100},
+			{"utf8":" chilled","tOffsetMs":1350},
+			{"utf8":" the","tOffsetMs":1600},
+			{"utf8":" flask","tOffsetMs":1800},
+			{"utf8":" cleanly.","tOffsetMs":2050}
+		]},
+		{"tStartMs":3500,"aAppend":1,"segs":[{"utf8":"\n"}]},
+		{"tStartMs":4800,"dDurationMs":2000,"segs":[
+			{"utf8":"Next"},
+			{"utf8":" step!","tOffsetMs":300}
+		]}
+	]}`
+	cues := parse_subtitles(asr)
+	defer subtitle_cues_destroy(&cues)
+	testing.expect_value(t, len(cues), 2)
+	testing.expect_value(t, cues[0].start_ms, f64(1000))
+	testing.expect_value(
+		t,
+		cues[0].text,
+		"Dr. Smith measured everything,\nthen chilled the flask cleanly.",
+	)
+	testing.expect(t, cues[0].end_ms >= 3550 && cues[0].end_ms <= 4800)
+	testing.expect_value(t, cues[1].start_ms, f64(4800))
+	testing.expect_value(t, cues[1].text, "Next step!")
+	testing.expect(t, cues[1].end_ms - cues[1].start_ms >= 834)
+
+	// Long single-line manual caption wraps into 2 balanced lines; explicit breaks stay intact.
+	manual := `{"events":[{"tStartMs":1000,"dDurationMs":3000,"segs":[{"utf8":"Once everything dissolves cleanly, we chill it and hit it with CO2."}]}]}`
+	mcues := parse_subtitles(manual)
+	defer subtitle_cues_destroy(&mcues)
+	testing.expect_value(t, len(mcues), 1)
+	testing.expect_value(
+		t,
+		mcues[0].text,
+		"Once everything dissolves cleanly,\nwe chill it and hit it with CO2.",
+	)
+}
