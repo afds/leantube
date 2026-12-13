@@ -138,6 +138,11 @@ recover_playback :: proc(stage: string) -> bool {
 
 player_next_read_skip :: proc(position_ms: f64) -> (from, to: f64) {
 	from, to = sb.next_skip(sponsor_segments[:], position_ms, duration_ms)
+	if from >= 0 && from <= position_ms {
+		// Already inside a sponsor segment: look for the next upcoming skip
+		// instead of clamping read_end to position_ms or preparing behind player_clock.
+		from, to = sb.next_skip(sponsor_segments[:], to, duration_ms)
+	}
 	if from >= 0 && !sf_has_load_with_data() {
 		// Early Starfish needs packets past the on-screen skip point
 		// before it reports reaching it. Keep a short tail for the old decoder.
@@ -346,14 +351,23 @@ player_seek :: proc(target: f64) -> bool {
 	return true
 }
 
-finish_sponsor_span :: proc() {
-	// Read the original millisecond boundary, without a seconds round trip.
-	from, _ := sb.next_skip(
-		sponsor_segments[:],
-		player_reader.state.skip_start * 1000,
-		duration_ms,
-	)
-	if from >= 0 {skip_sponsor_at(from, player_clock * 1000)}
+finish_sponsor_span :: proc() -> bool {
+	if player_reader == nil {return false}
+	// Only skip when the native decoder can execute a seek immediately.
+	// Deferring into player_pending_seek leaves skip_end set on the reader.
+	if player_api != nil &&
+	   (sync.atomic_load(&player_status.loaded) == 0 ||
+			   sync.atomic_load(&player_status.resetting) != 0) {
+		return false
+	}
+	skip_start_ms := player_reader.state.skip_start * 1000
+	skip_end_ms := player_reader.state.skip_end * 1000
+	// Read the original millisecond boundary, without a seconds round trip,
+	// and never chain-skip a later unrelated segment.
+	from, _ := sb.next_skip(sponsor_segments[:], skip_start_ms, duration_ms)
+	if from < 0 || from > skip_end_ms {return false}
+	skip_sponsor_at(from, player_clock * 1000)
+	return true
 }
 
 poll_player :: proc() {
@@ -393,8 +407,7 @@ poll_player :: proc() {
 	if player_api == nil &&
 	   s.state.skip_end > 0 &&
 	   (missing_head || player_clock >= s.state.skip_start) {
-		if !paused {finish_sponsor_span()}
-		return
+		if paused || finish_sponsor_span() {return}
 	}
 	if no_tail &&
 	   (player_api == nil || (player_buffering && sync.atomic_load(&player_status.frame_ns) < 0)) {
@@ -494,8 +507,7 @@ poll_player :: proc() {
 		for &t in s.tracks {sync.mutex_lock(&t.mutex); sync.cond_signal(&t.changed); sync.mutex_unlock(&t.mutex)}
 	}
 	if !paused && s.state.skip_end > 0 && player_clock >= s.state.skip_start {
-		finish_sponsor_span()
-		return
+		if finish_sponsor_span() {return}
 	}
 	sync.mutex_lock(&v.mutex); sync.mutex_lock(&a.mutex)
 	drained := reader.span_drained(v) && reader.span_drained(a)
@@ -506,7 +518,7 @@ poll_player :: proc() {
 	}
 	if sync.atomic_load(&status.ended) != 0 {
 		if s.state.skip_end > 0 {
-			if !paused {finish_sponsor_span()}
+			if !paused {_ = finish_sponsor_span()}
 		} else {report_player_history(true); return_to_grid = true}
 		return
 	}

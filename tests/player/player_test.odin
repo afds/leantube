@@ -461,3 +461,35 @@ reader_failure_re_resolves_at_the_current_position :: proc(t: ^testing.T) {
 	testing.expect_value(t, resolved_position, f64(12000))
 	testing.expect(t, player_reader == nil, "recovery must stop the failed session")
 }
+
+@(test)
+seeking_into_sponsor_during_async_seek_does_not_chain_skip_or_stall :: proc(t: ^testing.T) {
+	prepare_player(10)
+	duration_ms = 1_063_000
+	defer stop_playback()
+	append(
+		&sponsor_segments,
+		sb.Segment{start_ms = 223_892, end_ms = 289_650},
+		sb.Segment{start_ms = 1_034_154, end_ms = 1_051_083},
+	)
+	poll_player()
+	fake_async_seek = true
+	testing.expect(t, seek_to(237_031))
+	testing.expect_value(t, player_reader.state.read_end, f64(1034.154))
+	// Polling while Starfish seek is still resetting must not prepare or chain-skip.
+	poll_player()
+	poll_player()
+	testing.expect_value(t, player_reader.state.skip_end, f64(0))
+	testing.expect_value(t, player_pending_seek, f64(-1))
+	testing.expect(t, !sponsor_segments[0].skipped && !sponsor_segments[1].skipped)
+	// Even if a stale prepared span exists while resetting or after its segment was skipped,
+	// finish_sponsor_span must never jump to a later unrelated segment.
+	player_reader.state.skip_start = 223.892
+	player_reader.state.skip_end = 289.650
+	testing.expect(t, !finish_sponsor_span())
+	sync.atomic_store(&fake_status.resetting, 0)
+	sponsor_segments[0].skipped = true
+	testing.expect(t, !finish_sponsor_span())
+	testing.expect(t, !sponsor_segments[1].skipped)
+	testing.expect_value(t, fake_target_ms, i64(237_031))
+}
