@@ -313,19 +313,11 @@ push_leantube_osd :: proc(
 	_ = mpv_get_property(mpv, "osd-height", .INT64, &osd_h)
 	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = i64(ov.surface.w), i64(ov.surface.h)}
 
-	if !visible {
-		for id in ([?]cstring{"8", "6", "5", "4", "3", "2", "1"}) {
-			mpv_cmd(mpv, "overlay-remove", id)
-		}
-		ov.static_pushed = false
-		ov.toast_pushed = false
-		ov.tooltip_pushed = false
-		if player_subtitle_index >= 0 {
-			saved_dismissed := player_controls_dismissed
-			player_controls_dismissed = true
-			ok := render(ov.renderer)
-			player_controls_dismissed = saved_dismissed
-			if ok && subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
+	sync_subtitle_overlay :: proc(mpv: ^MPV_Handle, ov: ^Overlay_State, osd_w, osd_h: i64) {
+		if subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
+			if !ov.sub_pushed ||
+			   ov.sub_key != render_assets.sub_key ||
+			   ov.sub_rect != subtitle_bounds {
 				push_overlay_rect(
 					mpv,
 					ov,
@@ -338,13 +330,35 @@ push_leantube_osd :: proc(
 					osd_h,
 				)
 				ov.sub_pushed = true
-				return
+				ov.sub_key = render_assets.sub_key
+				ov.sub_rect = subtitle_bounds
 			}
-		}
-		if ov.sub_pushed {
+		} else if ov.sub_pushed {
 			mpv_cmd(mpv, "overlay-remove", "7")
 			ov.sub_pushed = false
+			ov.sub_key = 0
+			ov.sub_rect = {}
 		}
+	}
+
+	if !visible {
+		if ov.static_pushed || ov.toast_pushed || ov.menu_pushed || ov.tooltip_pushed {
+			for id in ([?]cstring{"8", "6", "5", "4", "3", "2", "1"}) {
+				mpv_cmd(mpv, "overlay-remove", id)
+			}
+			ov.static_pushed = false
+			ov.toast_pushed = false
+			ov.menu_pushed = false
+			ov.tooltip_pushed = false
+		}
+		subtitle_bounds = {}
+		if player_subtitle_index >= 0 {
+			saved_dismissed := player_controls_dismissed
+			player_controls_dismissed = true
+			if !render(ov.renderer) {subtitle_bounds = {}}
+			player_controls_dismissed = saved_dismissed
+		}
+		sync_subtitle_overlay(mpv, ov, osd_w, osd_h)
 		return
 	}
 	// Prevent player_controls_visible() from expiring mid-render and flashing blank.
@@ -438,49 +452,34 @@ push_leantube_osd :: proc(
 		id: cstring,
 		elem: clay.ElementData,
 		pushed: ^bool,
+		pad_dp: f32,
+		max_bottom: i32,
 		osd_w, osd_h: i64,
 	) {
 		if elem.found && elem.boundingBox.height > 0 {
-			pad := i32(math.ceil(scaled(24)))
-			push_overlay_rect(
-				mpv,
-				ov,
-				id,
-				i32(math.floor(elem.boundingBox.x)) - pad,
-				i32(math.floor(elem.boundingBox.y)) - pad,
-				i32(math.ceil(elem.boundingBox.width)) + 2 * pad,
-				i32(math.ceil(elem.boundingBox.height)) + 2 * pad,
-				osd_w,
-				osd_h,
-			)
-			if pushed != nil {pushed^ = true}
-		} else if pushed == nil || pushed^ {
+			pad := i32(math.ceil(scaled(pad_dp)))
+			rx := i32(math.floor(elem.boundingBox.x)) - pad
+			ry := i32(math.floor(elem.boundingBox.y)) - pad
+			rw := i32(math.ceil(elem.boundingBox.width)) + 2 * pad
+			rh := i32(math.ceil(elem.boundingBox.height)) + 2 * pad
+			if max_bottom > 0 && ry + rh > max_bottom {
+				rh = max(0, max_bottom - ry)
+			}
+			push_overlay_rect(mpv, ov, id, rx, ry, rw, rh, osd_w, osd_h)
+			pushed^ = true
+		} else if pushed^ {
 			mpv_cmd(mpv, "overlay-remove", id)
-			if pushed != nil {pushed^ = false}
+			pushed^ = false
 		}
 	}
 
-	push_padded_overlay(mpv, ov, "5", toast, &ov.toast_pushed, osd_w, osd_h)
-	push_padded_overlay(mpv, ov, "6", qmenu, nil, osd_w, osd_h)
-	push_padded_overlay(mpv, ov, "8", tip, &ov.tooltip_pushed, osd_w, osd_h)
+	ctrl_top :=
+		ctrl.found && ctrl.boundingBox.height > 0 ? i32(math.floor(ctrl.boundingBox.y)) + i32(math.floor(scaled(20))) : 0
+	push_padded_overlay(mpv, ov, "5", toast, &ov.toast_pushed, 24, 0, osd_w, osd_h)
+	push_padded_overlay(mpv, ov, "6", qmenu, &ov.menu_pushed, 24, ctrl_top, osd_w, osd_h)
+	push_padded_overlay(mpv, ov, "8", tip, &ov.tooltip_pushed, 12, ctrl_top, osd_w, osd_h)
 
-	if subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
-		push_overlay_rect(
-			mpv,
-			ov,
-			"7",
-			subtitle_bounds.x,
-			subtitle_bounds.y,
-			subtitle_bounds.w,
-			subtitle_bounds.h,
-			osd_w,
-			osd_h,
-		)
-		ov.sub_pushed = true
-	} else if ov.sub_pushed {
-		mpv_cmd(mpv, "overlay-remove", "7")
-		ov.sub_pushed = false
-	}
+	sync_subtitle_overlay(mpv, ov, osd_w, osd_h)
 }
 
 play_mpv_stream :: proc(
@@ -654,6 +653,7 @@ play_mpv_stream :: proc(
 	state := MPV_Loop_State {
 		final_ms        = start_pos_ms,
 		sync_hold_until = sync_hold_until,
+		kms             = true,
 	}
 	osd_visible := false
 	osd_static_dirty := false
@@ -724,11 +724,10 @@ play_mpv_stream :: proc(
 			state.osd_dirty = true
 		}
 		if return_to_grid || browsing {
-			mpv_stop(mpv)
-			continue
+			if !mpv_stopping {mpv_stop(mpv)}
+		} else {
+			poll_network(ui_renderer)
 		}
-
-		poll_network(ui_renderer)
 		wait_s := timeline_animating() ? 0.014 : 0.02
 		for ev := mpv_wait_event(mpv, wait_s);
 		    ev != nil && ev.event_id != .NONE;
@@ -752,7 +751,7 @@ play_mpv_stream :: proc(
 			_ = mpv_set_property_string(mpv, "pause", "no")
 		}
 		if return_to_grid || browsing {
-			mpv_stop(mpv)
+			if !mpv_stopping {mpv_stop(mpv)}
 			continue
 		}
 		apply_pending_seek(now)

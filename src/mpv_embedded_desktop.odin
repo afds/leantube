@@ -42,6 +42,7 @@ MPV_Loop_State :: struct {
 	final_ms:        f64,
 	cache_end_ms:    f64,
 	sync_hold_until: u64,
+	kms:             bool,
 	started:         bool,
 	show_osd:        bool,
 	osd_dirty:       bool,
@@ -72,7 +73,8 @@ mpv_handle_event :: proc(
 			if !seek_pending.active && timeline.seek_target_ms < 0 {
 				if s.cache_end_ms > 0 &&
 				   model.set_buffered_range(&timeline, s.final_ms, s.cache_end_ms, duration_ms) &&
-				   controls_shown {
+				   controls_shown &&
+				   !s.kms {
 					s.osd_dirty = true
 				}
 				if target := sb.skip_target(sponsor_segments[:], s.final_ms, duration_ms);
@@ -111,7 +113,8 @@ mpv_handle_event :: proc(
 						   s.cache_end_ms,
 						   duration_ms,
 					   ) &&
-					   controls_shown {
+					   controls_shown &&
+					   !s.kms {
 						s.osd_dirty = true
 					}
 				}

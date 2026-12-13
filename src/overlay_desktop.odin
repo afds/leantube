@@ -10,13 +10,18 @@ Overlay_State :: struct {
 	renderer:       ^sdl.Renderer,
 	saved_assets:   Render_Assets,
 	saved_avatar:   ^sdl.Texture,
+	saved_w:        f32,
+	saved_h:        f32,
 	saved_scale:    f32,
 	fade_top:       [dynamic]u8,
 	fade_bot:       [dynamic]u8,
 	static_pushed:  bool,
 	toast_pushed:   bool,
+	menu_pushed:    bool,
 	sub_pushed:     bool,
 	tooltip_pushed: bool,
+	sub_key:        u64,
+	sub_rect:       sdl.Rect,
 }
 
 @(private = "file")
@@ -82,6 +87,8 @@ overlay_begin :: proc(w, h: i32, scale: f32) -> (ov: Overlay_State, ok: bool) {
 
 	ov.saved_assets = render_assets
 	ov.saved_avatar = player_channel_avatar
+	ov.saved_w = view_width
+	ov.saved_h = view_height
 	ov.saved_scale = ui_scale
 
 	engine := ttf.CreateRendererTextEngine(ov.renderer)
@@ -120,7 +127,14 @@ overlay_end :: proc(ov: ^Overlay_State) {
 
 	render_assets = ov.saved_assets
 	player_channel_avatar = ov.saved_avatar
-	view_width, view_height, ui_scale = 0, 0, ov.saved_scale
+	if ov.saved_w > 0 &&
+	   ov.saved_h > 0 &&
+	   ov.saved_scale == ui_scale &&
+	   i32(ov.saved_h) == ov.surface.h {
+		view_width, view_height, ui_scale = ov.saved_w, ov.saved_h, ov.saved_scale
+	} else {
+		view_width, view_height, ui_scale = 0, 0, ov.saved_scale
+	}
 
 	sdl.DestroyRenderer(ov.renderer)
 	sdl.DestroySurface(ov.surface)
