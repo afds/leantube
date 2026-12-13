@@ -277,14 +277,9 @@ play_mpv_embedded :: proc(
 				#partial switch event.type {
 				case .KEY_DOWN:
 					_ = sdl.HideCursor()
+					if toggle_window_fullscreen(window, event.key) {break}
 					code := input_key(event.key.raw, event.key.key)
-					if (code == sdl.K_F || code == sdl.K_F11) &&
-					   !event.key.repeat &&
-					   window != nil {
-						is_fs := .FULLSCREEN in sdl.GetWindowFlags(window)
-						_ = sdl.SetWindowFullscreen(window, !is_fs)
-						dirty = true
-					} else if code == sdl.K_Q && !event.key.repeat {
+					if code == sdl.K_Q && !event.key.repeat {
 						return_to_grid = true
 					} else if (code == sdl.K_O || code == sdl.K_I) && !event.key.repeat {
 						if player_controls_visible(

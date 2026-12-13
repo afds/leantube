@@ -116,6 +116,17 @@ window_hidden :: proc(window: ^sdl.Window) -> bool {
 	return window != nil && sdl.GetWindowFlags(window) & {.HIDDEN, .MINIMIZED, .OCCLUDED} != {}
 }
 
+toggle_window_fullscreen :: proc(window: ^sdl.Window, ev: sdl.KeyboardEvent) -> bool {
+	if window == nil || ev.repeat {return false}
+	if ev.mod & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) != {} {return false}
+	code := input_key(ev.raw, ev.key)
+	if code != sdl.K_F11 && (code != sdl.K_F || search_editing) {return false}
+	flags := sdl.GetWindowFlags(window)
+	if .RESIZABLE not_in flags {return false}
+	_ = sdl.SetWindowFullscreen(window, .FULLSCREEN not_in flags)
+	dirty = true
+	return true
+}
 
 run_desktop :: proc(renderer: ^sdl.Renderer) {
 	assert(render(renderer), string(sdl.GetError()))
@@ -128,8 +139,12 @@ run_desktop :: proc(renderer: ^sdl.Renderer) {
 		wait_ms := next_event_timeout_ms(sdl.GetTicks(), -1, hidden)
 		if sdl.WaitEventTimeout(&event, wait_ms) {
 			for {
+				handled := false
 				#partial switch event.type {
-				case .KEY_DOWN, .WINDOW_MOUSE_ENTER, .FINGER_DOWN:
+				case .KEY_DOWN:
+					_ = sdl.HideCursor()
+					handled = toggle_window_fullscreen(window, event.key)
+				case .WINDOW_MOUSE_ENTER, .FINGER_DOWN:
 					_ = sdl.HideCursor()
 				case .MOUSE_MOTION:
 					if event.motion.which != sdl.TOUCH_MOUSEID &&
@@ -137,7 +152,7 @@ run_desktop :: proc(renderer: ^sdl.Renderer) {
 						_ = sdl.ShowCursor()
 					}
 				}
-				wheel += handle_event(renderer, event)
+				if !handled {wheel += handle_event(renderer, event)}
 				if !sdl.PollEvent(&event) {break}
 			}
 		}
