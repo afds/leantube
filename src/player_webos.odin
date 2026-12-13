@@ -80,32 +80,10 @@ PLAYER_RECOVERIES :: 2
 player_recoveries: int
 player_recovery_at: u64
 
-Player_History :: struct {
-	id:                                 string,
-	account, playback:                  u32,
-	start, position, reported_position: f64,
-}
-player_history: Player_History
+player_history: Watch_Progress
 
 report_player_history :: proc(finished: bool = false) {
-	h := &player_history
-	if h.id == "" ||
-	   h.account != account_revision ||
-	   !signed_in ||
-	   h.position < 0 ||
-	   (h.position == h.reported_position && !finished) {return}
-	if duration_ms > 0 {
-		for &video in catalog.videos {
-			if video.id == h.id {
-				video.watched_percent =
-					finished ? 100 : f32(clamp(h.position * 1000 / duration_ms * 100, 0, 100))
-				video.resume_ms = finished ? 0 : h.position * 1000
-			}
-		}
-	}
-	if queue_watch_history(h.id, h.start, h.position, h.account, h.playback, finished) {
-		h.reported_position, h.start = h.position, h.position
-	}
+	report_watch_progress(&player_history, finished)
 }
 
 player_failed :: proc(stage: string = "native") {

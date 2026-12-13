@@ -72,3 +72,31 @@ skip_sponsor_at :: proc(from: f64, minimum_ms: f64 = 0) {
 		sb.mark_skipped(sponsor_segments[:], from, target)
 	}
 }
+
+Watch_Progress :: struct {
+	id:                                 string,
+	account, playback:                  u32,
+	start, position, reported_position: f64,
+}
+
+update_catalog_watch_progress :: proc(id: string, position_ms, dur_ms: f64, finished: bool) {
+	if dur_ms <= 0 {return}
+	for &video in catalog.videos {
+		if video.id == id {
+			video.watched_percent = finished ? 100 : f32(clamp(position_ms / dur_ms * 100, 0, 100))
+			video.resume_ms = finished ? 0 : position_ms
+		}
+	}
+}
+
+report_watch_progress :: proc(h: ^Watch_Progress, finished: bool = false) {
+	if h.id == "" ||
+	   h.account != account_revision ||
+	   !signed_in ||
+	   h.position < 0 ||
+	   (h.position == h.reported_position && !finished) {return}
+	update_catalog_watch_progress(h.id, h.position * 1000, duration_ms, finished)
+	if queue_watch_history(h.id, h.start, h.position, h.account, h.playback, finished) {
+		h.reported_position, h.start = h.position, h.position
+	}
+}

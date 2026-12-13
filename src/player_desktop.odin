@@ -117,15 +117,7 @@ load_video :: proc(
 				return
 			}
 			if signed_in && video_id != "" && err_msg == "" && !stream_rejected && final_ms >= 0 {
-				if dur_ms > 0 {
-					for &video in catalog.videos {
-						if video.id == video_id {
-							video.watched_percent =
-								finished ? 100 : f32(clamp(final_ms / dur_ms * 100, 0, 100))
-							video.resume_ms = finished ? 0 : final_ms
-						}
-					}
-				}
+				update_catalog_watch_progress(video_id, final_ms, dur_ms, finished)
 				_ = queue_watch_history(
 					video_id,
 					position_ms / 1000,

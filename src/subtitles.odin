@@ -23,6 +23,7 @@ subtitle_bounds: sdl.Rect
 clear_player_subtitles :: proc() {
 	yt.subtitles_destroy(&player_subtitles)
 	yt.subtitle_cues_destroy(&subtitle_cues)
+	clear_subtitle_texture()
 	player_subtitle_index = -1
 	subtitle_generation += 1
 	subtitle_last_cue = -1
@@ -40,6 +41,7 @@ select_player_subtitle :: proc(index: int) {
 		if player_subtitle_index != -1 {
 			player_subtitle_index = -1
 			yt.subtitle_cues_destroy(&subtitle_cues)
+			clear_subtitle_texture()
 			subtitle_generation += 1
 			subtitle_last_cue = -1
 			subtitle_bounds = {}

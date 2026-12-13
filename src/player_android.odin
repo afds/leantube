@@ -73,13 +73,7 @@ android_recovery_at: u64
 ANDROID_PLAYER_RECOVERIES :: 2
 
 @(private = "file")
-Android_History :: struct {
-	id:                                 string,
-	account, playback:                  u32,
-	start, position, reported_position: f64,
-}
-@(private = "file")
-android_history: Android_History
+android_history: Watch_Progress
 
 @(private = "file")
 sdl_jni_env :: proc() -> ^android.JNIEnv {
@@ -198,24 +192,7 @@ init_player :: proc() {
 
 @(private = "file")
 report_android_history :: proc(finished: bool = false) {
-	h := &android_history
-	if h.id == "" ||
-	   h.account != account_revision ||
-	   !signed_in ||
-	   h.position < 0 ||
-	   (h.position == h.reported_position && !finished) {return}
-	if duration_ms > 0 {
-		for &video in catalog.videos {
-			if video.id == h.id {
-				video.watched_percent =
-					finished ? 100 : f32(clamp(h.position * 1000 / duration_ms * 100, 0, 100))
-				video.resume_ms = finished ? 0 : h.position * 1000
-			}
-		}
-	}
-	if queue_watch_history(h.id, h.start, h.position, h.account, h.playback, finished) {
-		h.reported_position, h.start = h.position, h.position
-	}
+	report_watch_progress(&android_history, finished)
 }
 
 @(private = "file")
@@ -349,6 +326,7 @@ switch_player_quality :: proc(stream: yt.Stream, renderer: ^sdl.Renderer) {
 }
 
 stop_playback :: proc(from_recovery := false) {
+	stop_touch()
 	if android_active {
 		report_android_history(false)
 		env := sdl_jni_env()
@@ -376,6 +354,7 @@ stop_playback :: proc(from_recovery := false) {
 		resolving = false
 		browsing = true
 		return_to_grid = false
+		library_focus_pending = true
 		clear_player_channel()
 		clear_player_qualities()
 		clear(&sponsor_segments)
