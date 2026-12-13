@@ -86,11 +86,11 @@ settings_key :: proc(code: sdl.Keycode) {
 }
 
 settings_pointer :: proc(activate: bool) {
-	if activate && !clay.PointerOver(clay.ID("settings-menu")) {
+	if activate && pointer_press == nil && !clay.PointerOver(clay.ID("settings-menu")) {
 		close_settings()
 		return
 	}
-	if clay.PointerOver(clay.ID("settings-row", 0)) {
+	if pointer_hit(clay.ID("settings-row", 0)) {
 		settings_selected = 0
 		if activate {
 			config_cycle_default_section(1)
@@ -98,7 +98,7 @@ settings_pointer :: proc(activate: bool) {
 		}
 		return
 	}
-	if clay.PointerOver(clay.ID("settings-row", 1)) {
+	if pointer_hit(clay.ID("settings-row", 1)) {
 		settings_selected = 1
 		if activate {
 			config_cycle_default_quality(1)
@@ -108,7 +108,9 @@ settings_pointer :: proc(activate: bool) {
 	}
 	for _, i in app_config.sections {
 		row_index := SETTINGS_FIXED_ROWS + i
-		if clay.PointerOver(clay.ID("settings-up", u32(i))) {
+		up_id := clay.ID("settings-up", u32(i))
+		down_id := clay.ID("settings-down", u32(i))
+		if pointer_hit(up_id) {
 			settings_selected = row_index
 			if activate && config_move_section(i, -1) {
 				settings_selected = max(SETTINGS_FIXED_ROWS, row_index - 1)
@@ -116,7 +118,7 @@ settings_pointer :: proc(activate: bool) {
 			}
 			return
 		}
-		if clay.PointerOver(clay.ID("settings-down", u32(i))) {
+		if pointer_hit(down_id) {
 			settings_selected = row_index
 			if activate && config_move_section(i, 1) {
 				settings_selected = min(settings_row_count() - 1, row_index + 1)
@@ -124,8 +126,10 @@ settings_pointer :: proc(activate: bool) {
 			}
 			return
 		}
-		if clay.PointerOver(clay.ID("settings-toggle", u32(i))) ||
-		   clay.PointerOver(clay.ID("settings-row", u32(row_index))) {
+		if (pointer_hit(clay.ID("settings-toggle", u32(i))) ||
+			   pointer_hit(clay.ID("settings-row", u32(row_index)))) &&
+		   !press_over(up_id) &&
+		   !press_over(down_id) {
 			settings_selected = row_index
 			if activate {
 				if config_toggle_section(i) {
@@ -170,7 +174,7 @@ settings_option_row :: proc(row_index: u32, title, value, value_id: string) {
 
 @(private = "file")
 settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled: bool) {
-	hovered := enabled && clay.PointerOver(id)
+	hovered := enabled && pointer_hovered(id)
 	if clay.UI(id)(
 	{
 		layout = {
@@ -288,7 +292,7 @@ settings_layout :: proc() {
 						i + 1 < len(app_config.sections),
 					)
 					toggle_id := clay.ID("settings-toggle", u32(i))
-					toggle_hover := clay.PointerOver(toggle_id)
+					toggle_hover := pointer_hovered(toggle_id)
 					if clay.UI(toggle_id)(
 					{
 						layout = {

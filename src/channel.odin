@@ -48,7 +48,7 @@ avatar_button :: proc(
 			},
 			padding = clay.PaddingAll(spacing(inset)),
 		},
-		backgroundColor = clay.PointerOver(id) ? hover_color : clay.Color{},
+		backgroundColor = pointer_hovered(id) ? hover_color : clay.Color{},
 		cornerRadius = clay.CornerRadiusAll(scaled(f32(inset) * 2)),
 	},
 	) {
@@ -203,7 +203,7 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 channel_pointer :: proc(activate: bool) -> bool {
 	count := len(catalog.channel.tabs) + len(catalog.channel.sorts)
 	for i in 0 ..< count {
-		if !clay.PointerOver(clay.ID("channel-option", u32(i))) {continue}
+		if !pointer_hit(clay.ID("channel-option", u32(i))) {continue}
 		channel_focus = true
 		rail_focus = false
 		channel_cursor = i
@@ -222,7 +222,7 @@ channel_option :: proc(option: model.Channel_Option, index: int) {
 			padding = padding(16, 16, 8, 8),
 			childAlignment = {x = .Center, y = .Center},
 		},
-		backgroundColor = focused ? COLOR_ACCENT : clay.PointerOver(clay.ID("channel-option", u32(index))) ? COLOR_HOVER : option.selected ? COLOR_TRACK : COLOR_SURFACE,
+		backgroundColor = focused ? COLOR_ACCENT : pointer_hovered(clay.ID("channel-option", u32(index))) ? COLOR_HOVER : option.selected ? COLOR_TRACK : COLOR_SURFACE,
 		cornerRadius = clay.CornerRadiusAll(scaled(12)),
 	},
 	) {label(option.label, .Small)}

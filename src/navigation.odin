@@ -187,7 +187,7 @@ navigation_layout :: proc() {
 		for item in items {
 			focused := rail_focus && rail_cursor == item
 			active := rail_active == item
-			hover := clay.PointerOver(clay.ID("navigation-item", u32(item)))
+			hover := pointer_hovered(clay.ID("navigation-item", u32(item)))
 			if clay.UI(clay.ID("navigation-item", u32(item)))(
 			{
 				layout = {

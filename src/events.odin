@@ -48,9 +48,11 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		dirty = true
 	case .WINDOW_FOCUS_LOST:
 		card_press.active = false
+		clear_pointer_press()
 		stop_autoscroll()
 		stop_touch()
 	case .KEY_DOWN:
+		clear_pointer_press()
 		stop_autoscroll()
 		stop_touch()
 		code := input_key(event.key.raw, event.key.key)
@@ -75,6 +77,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	case .MOUSE_WHEEL:
 		if event.wheel.which == sdl.TOUCH_MOUSEID {return}
 		card_press.active = false
+		clear_pointer_press()
 		stop_touch()
 		if browsing || player_menu_open() {
 			controls_pointer(renderer, event.wheel.mouse_x, event.wheel.mouse_y, false, false)
@@ -86,7 +89,14 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		touch_mode = false
 		if autoscroll.active {
 			update_autoscroll_cursor(renderer, event.motion.x, event.motion.y)
+		} else if mouse_scrubbing {
+			if .LEFT in event.motion.state {
+				mouse_scrub_update(renderer, event.motion.x, event.motion.y)
+			} else {
+				pointer_up(renderer, event.motion.x, event.motion.y)
+			}
 		} else {
+			if .LEFT not_in event.motion.state {pointer_press = nil}
 			controls_pointer(
 				renderer,
 				event.motion.x,
@@ -102,13 +112,15 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
 			stop_autoscroll()
-			controls_pointer(renderer, event.button.x, event.button.y, true, true)
+			pointer_down(renderer, event.button.x, event.button.y)
 		case sdl.BUTTON_MIDDLE:
 			card_press.active = false
+			clear_pointer_press()
 			begin_autoscroll(renderer, event.button.x, event.button.y)
 		case sdl.BUTTON_RIGHT:
 			stop_autoscroll()
 			card_press.active = false
+			clear_pointer_press()
 			if browsing {
 				if card_menu {close_card_menu()}
 				controls_pointer(renderer, event.button.x, event.button.y, false, false, true)
@@ -116,22 +128,24 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		case sdl.BUTTON_X1:
 			stop_autoscroll()
 			card_press.active = false
+			clear_pointer_press()
 			key(sdl.K_AC_BACK, sdl.GetRenderWindow(renderer))
 		case sdl.BUTTON_X2:
 			stop_autoscroll()
 			card_press.active = false
+			clear_pointer_press()
 			key(sdl.K_AC_FORWARD, sdl.GetRenderWindow(renderer))
 		}
 	case .MOUSE_BUTTON_UP:
 		if event.button.which == sdl.TOUCH_MOUSEID {return}
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
-			controls_pointer(renderer, event.button.x, event.button.y, false, false)
-			finish_card_press(true, sdl.GetTicks())
+			pointer_up(renderer, event.button.x, event.button.y)
 		case sdl.BUTTON_MIDDLE:
 			stop_autoscroll()
 		}
 	case .FINGER_DOWN:
+		clear_pointer_press()
 		touch_down(renderer, event.tfinger)
 	case .FINGER_MOTION:
 		touch_motion(renderer, event.tfinger)

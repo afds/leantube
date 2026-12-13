@@ -5,6 +5,7 @@ import clay "../vendor/clay"
 import "./model"
 import yt "./youtube"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -284,4 +285,62 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!player_menu_open())
 	assert(stream_width == 1280 && stream_height == 720)
 	assert(player_quality_index == 2)
+
+	// Mouse clicks activate on release over the pressed control, cancel on drag-off,
+	// scope hover to the pressed control, and dismiss popups on mouse down.
+	assert(render(renderer))
+	toggle_box := clay.GetElementData(clay.ID("player-toggle")).boundingBox
+	rate_box := clay.GetElementData(clay.ID("rate")).boundingBox
+	track_box := clay.GetElementData(clay.ID("timeline")).boundingBox
+	tx, ty := toggle_box.x + toggle_box.width / 2, toggle_box.y + toggle_box.height / 2
+	rx, ry := rate_box.x + rate_box.width / 2, rate_box.y + rate_box.height / 2
+	mouse_btn :: proc(renderer: ^sdl.Renderer, kind: sdl.EventType, x, y: f32) {
+		ev := sdl.Event {
+			type = kind,
+		}
+		ev.button.button = sdl.BUTTON_LEFT
+		ev.button.x, ev.button.y = x, y
+		handle_event(renderer, ev)
+	}
+	mouse_move :: proc(renderer: ^sdl.Renderer, x, y: f32, held: bool) {
+		ev := sdl.Event {
+			type = .MOUSE_MOTION,
+		}
+		ev.motion.x, ev.motion.y = x, y
+		if held {ev.motion.state = {.LEFT}}
+		handle_event(renderer, ev)
+	}
+	was_paused := paused
+	mouse_btn(renderer, .MOUSE_BUTTON_DOWN, tx, ty)
+	assert(paused == was_paused, "mouse down must not activate toggle button yet")
+	mouse_move(renderer, rx, ry, true)
+	assert(!pointer_hovered(clay.ID("rate")), "dragging onto another control must not hover it")
+	mouse_btn(renderer, .MOUSE_BUTTON_UP, rx, ry)
+	assert(paused == was_paused && !player_menu_open(), "drag-off must cancel click")
+
+	// Press and release on the same control opens its menu; outside mouse-down dismisses
+	// without activating the button underneath on release.
+	mouse_btn(renderer, .MOUSE_BUTTON_DOWN, rx, ry)
+	assert(!player_menu_open(), "rate pill must activate on mouse up")
+	mouse_btn(renderer, .MOUSE_BUTTON_UP, rx, ry)
+	assert(player_menu == .Speed, "mouse up on pressed pill must open menu")
+	assert(render(renderer))
+	mouse_btn(renderer, .MOUSE_BUTTON_DOWN, tx, ty)
+	assert(!player_menu_open() && paused == was_paused, "outside mouse down must dismiss menu")
+	mouse_btn(renderer, .MOUSE_BUTTON_UP, tx, ty)
+	assert(paused == was_paused, "releasing after menu dismissal must not click underneath")
+
+	// Direct timeline scrubbing starts on mouse down, tracks drag, and commits on mouse up.
+	scrub_x1 := track_box.x + track_box.width * 0.25
+	scrub_x2 := track_box.x + track_box.width * 0.60
+	scrub_y := track_box.y + track_box.height / 2
+	mouse_btn(renderer, .MOUSE_BUTTON_DOWN, scrub_x1, scrub_y)
+	assert(mouse_scrubbing && seek_preview.active)
+	mouse_move(renderer, scrub_x2, scrub_y, true)
+	assert(math.abs(seek_preview.target_ms - duration_ms * 0.60) < 250)
+	mouse_btn(renderer, .MOUSE_BUTTON_UP, scrub_x2, scrub_y)
+	assert(!mouse_scrubbing && !seek_preview.active)
+	assert(math.abs(timeline.seek_target_ms - duration_ms * 0.60) < 250)
+	model.seek_done(&timeline)
+	clay.SetPointerState({-1, -1}, false)
 }

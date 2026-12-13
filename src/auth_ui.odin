@@ -354,7 +354,7 @@ login_layout :: proc() {
 }
 
 login_action :: proc(id, text: string, selected: bool) {
-	active := selected || clay.PointerOver(clay.ID(id))
+	active := selected || pointer_hovered(clay.ID(id))
 	if clay.UI(clay.ID(id))(
 	{
 		layout = {
@@ -369,7 +369,7 @@ login_action :: proc(id, text: string, selected: bool) {
 }
 
 account_button :: proc(compact: bool = false, size: f32 = 56) {
-	color := clay.PointerOver(clay.ID("account")) ? COLOR_HOVER : COLOR_SURFACE
+	color := pointer_hovered(clay.ID("account")) ? COLOR_HOVER : COLOR_SURFACE
 	diameter := scaled(size)
 	radius := diameter / 2
 	width := signed_in || compact ? diameter : scaled(168)

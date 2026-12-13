@@ -283,7 +283,7 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 			padding = clay.PaddingAll(u16(metrics.padding)),
 			childGap = u16(metrics.card_gap),
 		},
-		backgroundColor = focused ? COLOR_TEXT : clay.PointerOver(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
+		backgroundColor = focused ? COLOR_TEXT : pointer_hovered(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
 		cornerRadius = clay.CornerRadiusAll(scaled(16)),
 	},
 	) {
@@ -299,9 +299,9 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 			if !touch_mode &&
 			   video.id != "" &&
 			   video.browse_id == "" &&
-			   clay.PointerOver(clay.ID("video", u32(index))) {
+			   pointer_hovered(clay.ID("video", u32(index))) {
 				id := clay.ID("watch-later", u32(index))
-				color := clay.PointerOver(id) ? COLOR_HOVER : COLOR_BADGE
+				color := pointer_hovered(id) ? COLOR_HOVER : COLOR_BADGE
 				color[3] = COLOR_BADGE[3]
 				if clay.UI(id)(
 				{
@@ -441,7 +441,7 @@ channel_card :: proc(
 			childGap = spacing(16),
 			childAlignment = {y = .Center},
 		},
-		backgroundColor = focused ? COLOR_TEXT : clay.PointerOver(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
+		backgroundColor = focused ? COLOR_TEXT : pointer_hovered(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
 		cornerRadius = clay.CornerRadiusAll(scaled(16)),
 	},
 	) {

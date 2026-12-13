@@ -263,6 +263,167 @@ player_key :: proc(code: sdl.Keycode) {
 	dirty = true
 }
 
+pointer_press: Maybe(clay.Vector2)
+mouse_scrubbing: bool
+
+clear_pointer_press :: proc() {
+	pointer_press = nil
+	if mouse_scrubbing {
+		mouse_scrubbing = false
+		seek_preview = {}
+	}
+}
+
+point_in_box :: proc(p: clay.Vector2, box: clay.BoundingBox) -> bool {
+	return p[0] >= box.x && p[0] < box.x + box.width && p[1] >= box.y && p[1] < box.y + box.height
+}
+
+press_over :: proc(id: clay.ElementId) -> bool {
+	press, ok := pointer_press.?
+	if !ok {return false}
+	data := clay.GetElementData(id)
+	return data.found && point_in_box(press, data.boundingBox)
+}
+
+// A click activates a control only when both press and release land inside it,
+// so dragging off cancels cleanly. Touch taps have pointer_press == nil.
+pointer_hit :: proc(id: clay.ElementId) -> bool {
+	return clay.PointerOver(id) && (pointer_press == nil || press_over(id))
+}
+
+// Scope hover/press visuals to the pressed control while the mouse button is held.
+pointer_hovered :: proc(id: clay.ElementId) -> bool {
+	return pointer_hit(id)
+}
+
+timeline_point_target :: proc(x: f32) -> (target: f64, ok: bool) {
+	if duration_ms <= 0 {return 0, false}
+	box := clay.GetElementData(clay.ID("timeline")).boundingBox
+	if box.width <= 0 {return 0, false}
+	fraction := clamp((x - box.x) / box.width, 0, 1)
+	return f64(fraction) * duration_ms, true
+}
+
+mouse_scrub_update :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+	point: clay.Vector2
+	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
+	clay.SetPointerState(point, true)
+	if !browsing {show_player_controls()}
+	if target, ok := timeline_point_target(point[0]); ok {
+		seek_preview = {target, true}
+	}
+	dirty = true
+}
+
+// Direct manipulation and popup dismissal start on mouse down; buttons, links,
+// cards, chips, and menu items activate on mouse up when release stays inside
+// the pressed control.
+pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+	point: clay.Vector2
+	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
+	clear_pointer_press()
+	clay.SetPointerState(point, true)
+	dirty = true
+	if login_screen {
+		pointer_press = point
+		return
+	}
+	if !browsing {show_player_controls()}
+	if browsing {
+		if card_menu {
+			if !clay.PointerOver(clay.ID("card-menu")) {dismiss_card_menu(); return}
+			pointer_press = point
+			card_menu_pointer(false)
+			return
+		}
+		if settings_open {
+			if !clay.PointerOver(clay.ID("settings-menu")) {close_settings(); return}
+			pointer_press = point
+			settings_pointer(false)
+			return
+		}
+		if account_menu {
+			if !clay.PointerOver(clay.ID("account-menu")) &&
+			   !clay.PointerOver(clay.ID("account")) {
+				account_menu = false
+				return
+			}
+			pointer_press = point
+			controls_pointer(renderer, x, y, true, false)
+			return
+		}
+		if search_editing {
+			if clay.PointerOver(clay.ID("search")) {
+				search_pointer(point[0], sdl.GetModState() & sdl.KMOD_SHIFT != {})
+			} else {
+				finish_search_input(sdl.GetRenderWindow(renderer))
+			}
+			return
+		}
+		if POINTER_CARD_HOLD {
+			first, last := visible_rows()
+			for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
+				video := catalog.videos[i]
+				if clay.PointerOver(clay.ID("watch-later", u32(i))) ||
+				   clay.PointerOver(clay.ID("card-avatar", u32(i))) {break}
+				if clay.PointerOver(clay.ID("video", u32(i))) && !model.video_is_channel(video) {
+					selected = i
+					rail_focus = false
+					channel_focus = false
+					begin_card_press(true, sdl.GetTicks())
+					return
+				}
+			}
+		}
+		pointer_press = point
+		controls_pointer(renderer, x, y, true, false)
+		return
+	}
+	if player_menu_open() {
+		if !clay.PointerOver(clay.ID("player-menu")) {close_player_menu(); return}
+		pointer_press = point
+		player_menu_pointer(renderer, false)
+		return
+	}
+	if duration_ms > 0 && timeline_pointer_hovered() {
+		if target, ok := timeline_point_target(point[0]); ok {
+			mouse_scrubbing = true
+			seek_pending = {}
+			seek_preview = {target, true}
+			return
+		}
+	}
+	pointer_press = point
+}
+
+pointer_up :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+	if mouse_scrubbing {
+		mouse_scrubbing = false
+		point: clay.Vector2
+		target := seek_preview.target_ms
+		if sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {
+			clay.SetPointerState(point, false)
+			if t, ok := timeline_point_target(point[0]); ok {target = t}
+		}
+		seek_preview = {}
+		_ = seek_to(target)
+		if !browsing {show_player_controls()}
+		dirty = true
+		return
+	}
+	if card_press.active && card_press.pointer {
+		controls_pointer(renderer, x, y, false, false)
+		finish_card_press(true, sdl.GetTicks())
+		return
+	}
+	if pointer_press != nil {
+		defer pointer_press = nil
+		controls_pointer(renderer, x, y, false, true)
+		return
+	}
+	controls_pointer(renderer, x, y, false, false)
+}
+
 controls_pointer :: proc(
 	renderer: ^sdl.Renderer,
 	x, y: f32,
@@ -276,10 +437,10 @@ controls_pointer :: proc(
 	dirty = true
 	if login_screen {
 		if activate {
-			if clay.PointerOver(
-				clay.ID("login-search"),
-			) {leave_login(sdl.GetRenderWindow(renderer))}
-			if clay.PointerOver(clay.ID("login-retry")) {retry_login()}
+			if pointer_hit(clay.ID("login-search")) {
+				leave_login(sdl.GetRenderWindow(renderer))
+			}
+			if pointer_hit(clay.ID("login-retry")) {retry_login()}
 		}
 		return
 	}
@@ -293,28 +454,28 @@ controls_pointer :: proc(
 		if card_menu {card_menu_pointer(activate); return}
 		if settings_open {settings_pointer(activate); return}
 		if account_menu {
-			if clay.PointerOver(clay.ID("account")) {
+			if pointer_hit(clay.ID("account")) {
 				if activate {account_menu = false; dirty = true}
 				return
 			}
 			for _, i in auth_accounts {
-				if clay.PointerOver(clay.ID("account-row", u32(i))) {
+				if pointer_hit(clay.ID("account-row", u32(i))) {
 					account_menu_selected = i
 					if activate {activate_account(i)}
 					return
 				}
 			}
-			if clay.PointerOver(clay.ID("add-account")) {
+			if pointer_hit(clay.ID("add-account")) {
 				account_menu_selected = len(auth_accounts)
 				if activate {account_menu = false; start_login(true)}
 				return
 			}
-			if clay.PointerOver(clay.ID("sign-out")) {
+			if pointer_hit(clay.ID("sign-out")) {
 				account_menu_selected = len(auth_accounts) + int(len(auth_accounts) < MAX_ACCOUNTS)
 				if activate {sign_out()}
 				return
 			}
-			if activate {account_menu = false; dirty = true}
+			if activate && pointer_press == nil {account_menu = false; dirty = true}
 			return
 		}
 		if search_editing {
@@ -327,7 +488,7 @@ controls_pointer :: proc(
 		}
 		rail_buf: [len(Navigation)]Navigation
 		for item in config_visible_rail(&rail_buf) {
-			if clay.PointerOver(clay.ID("navigation-item", u32(item))) {
+			if pointer_hit(clay.ID("navigation-item", u32(item))) {
 				if activate {
 					rail_focus = true
 					activate_navigation(item, sdl.GetRenderWindow(renderer))
@@ -339,7 +500,10 @@ controls_pointer :: proc(
 		first, last := visible_rows()
 		for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
 			video := catalog.videos[i]
-			if clay.PointerOver(clay.ID("watch-later", u32(i))) {
+			wl_id := clay.ID("watch-later", u32(i))
+			av_id := clay.ID("card-avatar", u32(i))
+			card_id := clay.ID("video", u32(i))
+			if pointer_hit(wl_id) {
 				card_press.active = false
 				selected = i
 				rail_focus, channel_focus = false, false
@@ -349,14 +513,14 @@ controls_pointer :: proc(
 				}
 				return
 			}
-			if clay.PointerOver(clay.ID("card-avatar", u32(i))) {
+			if pointer_hit(av_id) {
 				card_press.active = false
 				selected = i
 				rail_focus, channel_focus = false, false
 				if activate {start_browse(model.video_channel_id(video))}
 				return
 			}
-			if clay.PointerOver(clay.ID("video", u32(i))) {
+			if pointer_hit(card_id) && !press_over(wl_id) && !press_over(av_id) {
 				selected = i
 				rail_focus = false
 				channel_focus = false
@@ -381,32 +545,18 @@ controls_pointer :: proc(
 		return
 	}
 	if activate {
-		if clay.PointerOver(clay.ID("player-channel")) {open_player_channel(); return}
-		if clay.PointerOver(clay.ID("player-toggle")) {
+		if pointer_hit(clay.ID("player-channel")) {open_player_channel(); return}
+		if pointer_hit(clay.ID("player-toggle")) {
 			_ = player_pause(!paused)
 			return
 		}
-		if clay.PointerOver(clay.ID("rate")) {
-			if player_menu == .Speed {close_player_menu()} else {open_player_menu(.Speed)}
-			return
-		}
-		if clay.PointerOver(clay.ID("player-audio")) {
-			if player_menu == .Audio {close_player_menu()} else {open_player_menu(.Audio)}
-			return
-		}
-		if clay.PointerOver(clay.ID("player-subtitles")) {
-			if player_menu == .Subtitles {close_player_menu()} else {open_player_menu(.Subtitles)}
-			return
-		}
-		if clay.PointerOver(clay.ID("quality")) {
-			if player_menu == .Quality {close_player_menu()} else {open_player_menu(.Quality)}
-			return
-		}
-		if duration_ms > 0 && timeline_hovered() {
-			box := clay.GetElementData(clay.ID("timeline")).boundingBox
-			if box.width > 0 {
-				fraction := clamp((point[0] - box.x) / box.width, 0, 1)
-				seek_to(f64(fraction) * duration_ms)
+		if pointer_hit(clay.ID("rate")) {open_player_menu(.Speed); return}
+		if pointer_hit(clay.ID("player-audio")) {open_player_menu(.Audio); return}
+		if pointer_hit(clay.ID("player-subtitles")) {open_player_menu(.Subtitles); return}
+		if pointer_hit(clay.ID("quality")) {open_player_menu(.Quality); return}
+		if pointer_press == nil && duration_ms > 0 && timeline_pointer_hovered() {
+			if target, ok := timeline_point_target(point[0]); ok {
+				seek_to(target)
 				return
 			}
 		}
@@ -424,7 +574,7 @@ player_channel_button :: proc() {
 		return
 	}
 	focused := player_focus == .Channel && !player_menu_open()
-	hovered := clay.PointerOver(clay.ID("player-channel"))
+	hovered := pointer_hovered(clay.ID("player-channel"))
 	size := scaled(PLAYER_AVATAR_SIZE + 2 * 8)
 	if clay.UI(clay.ID("player-channel"))(
 	{
@@ -511,7 +661,7 @@ player_control_hovered :: proc() -> bool {
 }
 
 timeline_pointer_hovered :: proc() -> bool {
-	return clay.PointerOver(clay.ID("timeline")) || clay.PointerOver(clay.ID("timeline-knob"))
+	return pointer_hovered(clay.ID("timeline")) || pointer_hovered(clay.ID("timeline-knob"))
 }
 
 timeline_hovered :: proc() -> bool {
@@ -798,7 +948,7 @@ digits_label :: proc(text: string, color: clay.Color = COLOR_TEXT) {
 @(private = "file")
 player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu, lit: bool) {
 	focused := (player_focus == .Controls && player_control_cursor == ctrl) || player_menu == ctrl
-	hovered := clay.PointerOver(id)
+	hovered := pointer_hovered(id)
 	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : STEPPER_FILL
 	tint: ^clay.Color
 	if focused {
@@ -832,7 +982,7 @@ player_text_pill :: proc(
 	focused :=
 		selectable &&
 		((player_focus == .Controls && player_control_cursor == ctrl) || player_menu == ctrl)
-	hovered := selectable && clay.PointerOver(id)
+	hovered := selectable && pointer_hovered(id)
 	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
 	fg := focused ? COLOR_BACKGROUND : (lit || hovered) ? COLOR_TEXT : COLOR_MUTED
 	if clay.UI(id)(
@@ -894,7 +1044,7 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 			},
 		},
 		) {
-			toggle_hovered := clay.PointerOver(clay.ID("player-toggle"))
+			toggle_hovered := pointer_hovered(clay.ID("player-toggle"))
 			if clay.UI(clay.ID("player-toggle"))(
 			{
 				layout = {
@@ -958,6 +1108,7 @@ show_player_controls :: proc() {
 hide_player_controls :: proc() {
 	player_controls_dismissed = true
 	controls_until = 0
+	clear_pointer_press()
 	seek_pending = {}
 	seek_preview = {}
 	player_focus = .Timeline

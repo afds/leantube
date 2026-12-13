@@ -334,13 +334,13 @@ player_menu_key :: proc(code: sdl.Keycode) {
 }
 
 player_menu_pointer :: proc(renderer: ^sdl.Renderer, activate: bool) {
-	if activate && !clay.PointerOver(clay.ID("player-menu")) {
+	if activate && pointer_press == nil && !clay.PointerOver(clay.ID("player-menu")) {
 		close_player_menu()
 		return
 	}
 	count := player_menu_count()
 	for i in 0 ..< count {
-		if clay.PointerOver(clay.ID("player-menu-option", u32(i))) {
+		if pointer_hit(clay.ID("player-menu-option", u32(i))) {
 			player_menu_selected = i
 			if activate {select_player_menu_item(i, renderer)}
 			return
@@ -434,7 +434,7 @@ player_menu_layout :: proc() {
 				option_label, badge := player_menu_row_info(player_menu, i)
 				focused := player_menu_selected == i
 				active := active_idx == i
-				hovered := clay.PointerOver(clay.ID("player-menu-option", u32(i)))
+				hovered := pointer_hovered(clay.ID("player-menu-option", u32(i)))
 				text_color := focused ? COLOR_BACKGROUND : COLOR_TEXT
 				if clay.UI(clay.ID("player-menu-option", u32(i)))(
 				{

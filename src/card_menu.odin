@@ -244,10 +244,12 @@ card_menu_key :: proc(code: sdl.Keycode) {
 }
 
 card_menu_pointer :: proc(activate: bool) {
-	if activate && !clay.PointerOver(clay.ID("card-menu")) {dismiss_card_menu(); return}
+	if activate &&
+	   pointer_press == nil &&
+	   !clay.PointerOver(clay.ID("card-menu")) {dismiss_card_menu(); return}
 	if card_menu_waiting || card_action_done_until != 0 {return}
 	for _, i in card_menu_actions {
-		if clay.PointerOver(clay.ID("card-action", u32(i))) {
+		if pointer_hit(clay.ID("card-action", u32(i))) {
 			card_menu_selected = i
 			if activate {activate_card_action()}
 			return

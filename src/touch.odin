@@ -188,14 +188,6 @@ touch_scroll_target :: proc() -> clay.ElementId {
 }
 
 @(private = "file")
-touch_scrub_target :: proc(x: f32) -> (target: f64, ok: bool) {
-	if duration_ms <= 0 {return 0, false}
-	box := clay.GetElementData(clay.ID("timeline")).boundingBox
-	if box.width <= 0 {return 0, false}
-	return f64(clamp((x - box.x) / box.width, 0, 1)) * duration_ms, true
-}
-
-@(private = "file")
 touch_card_under_pointer :: proc() -> (index: int, ok: bool) {
 	if !library_interactive() {return 0, false}
 	first, last := visible_rows()
@@ -256,8 +248,8 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	   !player_menu_open() &&
 	   player_controls_visible() &&
 	   duration_ms > 0 &&
-	   timeline_hovered() {
-		if target, valid := touch_scrub_target(point[0]); valid {
+	   timeline_pointer_hovered() {
+		if target, valid := timeline_point_target(point[0]); valid {
 			touch.scrubbing = true
 			seek_preview = {target, true}
 			show_player_controls()
@@ -281,7 +273,7 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	ns := touch_event_ns(tf)
 	if touch.scrubbing {
 		show_player_controls()
-		if target, valid := touch_scrub_target(point[0]); valid {seek_preview = {target, true}}
+		if target, valid := timeline_point_target(point[0]); valid {seek_preview = {target, true}}
 		touch.last_pos = point
 		dirty = true
 		return
@@ -330,7 +322,7 @@ touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bo
 	}
 	if prev.scrubbing {
 		if _, _, point, ok := touch_coords(renderer, tf.x, tf.y); ok {
-			if target, valid := touch_scrub_target(point[0]); valid {scrub_target = target}
+			if target, valid := timeline_point_target(point[0]); valid {scrub_target = target}
 		}
 		seek_preview = {}
 		_ = seek_to(scrub_target)

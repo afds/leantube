@@ -45,6 +45,7 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 		if !resize_text_style(.Subtitle) {return false}
 	}
 	if changed {
+		clear_pointer_press()
 		if !open_icons(renderer) {return false}
 		// Cards fill each row; portrait uses 2 columns on tablets and tall windows.
 		if view_width < view_height {
