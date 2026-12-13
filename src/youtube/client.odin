@@ -2,12 +2,10 @@ package youtube
 
 import "../http"
 import "../model"
-import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
 import "core:mem"
-import "core:net"
 import "core:strconv"
 import "core:strings"
 
@@ -29,19 +27,32 @@ Video_Quality :: struct {
 	hdr:     bool,
 }
 
+Audio_Track :: struct {
+	url:            string,
+	label:          string,
+	bitrate:        int,
+	is_opus:        bool,
+	is_original:    bool,
+	is_default:     bool,
+	is_descriptive: bool,
+}
+
 Stream :: struct {
-	url:         string,
-	width:       int,
-	height:      int,
-	fps:         int,
-	is_pq:       bool,
-	audio_url:   string,
-	channel_id:  string,
-	title:       string,
-	duration_ms: f64,
+	url:          string,
+	width:        int,
+	height:       int,
+	fps:          int,
+	is_pq:        bool,
+	audio_url:    string,
+	channel_id:   string,
+	title:        string,
+	duration_ms:  f64,
 	// Playback client that produced the URLs, for diagnostics only.
-	client:      string,
-	qualities:   [dynamic]Video_Quality,
+	client:       string,
+	qualities:    [dynamic]Video_Quality,
+	audio_tracks: [dynamic]Audio_Track,
+	subtitles:    [dynamic]Subtitle_Track,
+	chapters:     [dynamic]Chapter,
 }
 
 qualities_destroy :: proc(qualities: ^[dynamic]Video_Quality) {
@@ -50,10 +61,22 @@ qualities_destroy :: proc(qualities: ^[dynamic]Video_Quality) {
 	qualities^ = nil
 }
 
+audio_tracks_destroy :: proc(tracks: ^[dynamic]Audio_Track) {
+	for &tr in tracks^ {
+		delete(tr.url)
+		delete(tr.label)
+	}
+	delete(tracks^)
+	tracks^ = nil
+}
+
 stream_destroy :: proc(stream: ^Stream) {
 	delete(stream.url); delete(stream.audio_url)
 	delete(stream.channel_id); delete(stream.title)
 	qualities_destroy(&stream.qualities)
+	audio_tracks_destroy(&stream.audio_tracks)
+	subtitles_destroy(&stream.subtitles)
+	chapters_destroy(&stream.chapters)
 	stream^ = {}
 }
 
@@ -420,73 +443,12 @@ parse_search_tv :: proc(
 	return
 }
 
-Audio_Format :: struct {
-	url:     string,
-	bitrate: int,
-}
-
 numeric :: proc(value: json.Value) -> (f64, bool) {
 	if number, ok := model.number(value); ok {return number, true}
 	if text, ok := value.(json.String); ok {
 		if number, parsed := strconv.parse_f64(string(text)); parsed {return number, true}
 	}
 	return 0, false
-}
-
-// Prefer the default AAC-LC rendition. When the response has no audioTrack
-// metadata, accept a rendition unless its content tags mark a dub or DRC. Signed source URLs are not logged or written to disk.
-@(private = "file")
-select_original_audio :: proc(formats: json.Array, opus: bool) -> (audio: Audio_Format) {
-	for format in formats {
-		mime, mime_ok := field(format, "mimeType").(json.String)
-		if !mime_ok {continue}
-		if opus {
-			if !strings.has_prefix(string(mime), "audio/webm;") ||
-			   !strings.contains(string(mime), "opus") {continue}
-		} else {
-			if !strings.has_prefix(string(mime), "audio/mp4;") ||
-			   !strings.contains(string(mime), "mp4a.40.2") {continue}
-		}
-		original := false
-		if tags, tagged := field(format, "xtags").(json.String); tagged && tags != "" {
-			encoded, valid := net.percent_decode(string(tags))
-			if !valid {continue}
-			decoded, err := base64.decode(encoded, base64.DEC_URL_TABLE)
-			delete(encoded)
-			if err != nil {continue}
-			// Canonical FormatXTags key/value pairs. Keep explicit original
-			// audio even when a translated track is the account default.
-			data := string(decoded)
-			original = strings.contains(data, "\x0a\x05acont\x12\x08original")
-			other := strings.contains(data, "\x0a\x05acont") && !original
-			drc := strings.contains(data, "\x0a\x03drc\x12\x011")
-			delete(decoded)
-			if other || drc {continue}
-		}
-		default, marked := field(field(format, "audioTrack"), "audioIsDefault").(json.Boolean)
-		if !original && marked && !bool(default) {continue}
-		url, linked := field(format, "url").(json.String)
-		bitrate, has_bitrate := numeric(field(format, "bitrate"))
-		drc, _ := field(format, "isDrc").(json.Boolean)
-		if !linked ||
-		   !strings.has_prefix(string(url), "https://") ||
-		   !has_bitrate ||
-		   bool(drc) {continue}
-		if audio.url != "" && int(bitrate) <= audio.bitrate {continue}
-		audio = {
-			url     = string(url),
-			bitrate = int(bitrate),
-		}
-	}
-	audio.url = strings.clone(audio.url)
-	return
-}
-
-original_audio :: proc(formats: json.Array, allow_opus: bool = false) -> Audio_Format {
-	if allow_opus {
-		if opus := select_original_audio(formats, true); opus.url != "" {return opus}
-	}
-	return select_original_audio(formats, false)
 }
 
 Client_Context :: struct {

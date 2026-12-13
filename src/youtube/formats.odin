@@ -1,8 +1,10 @@
 package youtube
 
 import "../model"
+import "core:encoding/base64"
 import "core:encoding/json"
 import "core:mem"
+import "core:net"
 import "core:slice"
 import "core:strings"
 
@@ -50,7 +52,226 @@ select_quality_index :: proc(qualities: []Video_Quality, max_height: int) -> int
 	return len(qualities) - 1
 }
 
-// Return separate direct sources and all supported quality tiers. Returned strings remain owned by the caller.
+@(private = "file")
+xtag_value :: proc(data, key: string) -> (string, bool) {
+	if len(key) == 0 || len(key) > 127 {return "", false}
+	i := 0
+	for i + 2 + len(key) + 2 <= len(data) {
+		if data[i] == 0x0a && int(data[i + 1]) == len(key) && data[i + 2:i + 2 + len(key)] == key {
+			val_tag := i + 2 + len(key)
+			if data[val_tag] == 0x12 {
+				val_len := int(data[val_tag + 1])
+				val_start := val_tag + 2
+				if val_start + val_len <= len(data) {
+					return data[val_start:val_start + val_len], true
+				}
+			}
+		}
+		i += 1
+	}
+	return "", false
+}
+
+@(private = "file")
+clean_audio_label :: proc(raw: string, is_original, is_descriptive: bool) -> string {
+	s := strings.trim_space(raw)
+	if is_original {
+		for suffix in ([?]string{" original", " (original)", " Original", " (Original)"}) {
+			if strings.has_suffix(s, suffix) {
+				s = strings.trim_space(s[:len(s) - len(suffix)])
+				break
+			}
+		}
+	}
+	if is_descriptive {
+		for suffix in ([?]string{" descriptive", " (descriptive)", " Descriptive", " (Descriptive)"}) {
+			if strings.has_suffix(s, suffix) {
+				s = strings.trim_space(s[:len(s) - len(suffix)])
+				break
+			}
+		}
+	}
+	return s
+}
+
+@(private = "file")
+better_audio :: proc(a, b: Audio_Track) -> bool {
+	if a.is_opus != b.is_opus {return a.is_opus}
+	return a.bitrate > b.bitrate
+}
+
+@(private = "file")
+collect_audio_tracks :: proc(
+	adaptive, combined: json.Array,
+	allow_opus: bool,
+) -> [dynamic]Audio_Track {
+	// Keep best rendition per track key. Signed source URLs are never logged.
+	by_key := make(map[string]Audio_Track)
+	defer {
+		for key, tr in by_key {
+			delete(key)
+			delete(tr.url)
+			delete(tr.label)
+		}
+		delete(by_key)
+	}
+	has_tagged := false
+
+	for format in adaptive {
+		mime, mime_ok := field(format, "mimeType").(json.String)
+		if !mime_ok {continue}
+		is_opus :=
+			strings.has_prefix(string(mime), "audio/webm;") &&
+			strings.contains(string(mime), "opus")
+		is_aac :=
+			strings.has_prefix(string(mime), "audio/mp4;") &&
+			strings.contains(string(mime), "mp4a.40.2")
+		if is_opus {
+			if !allow_opus {continue}
+		} else if !is_aac {
+			continue
+		}
+
+		url, linked := field(format, "url").(json.String)
+		bitrate, has_bitrate := numeric(field(format, "bitrate"))
+		is_drc_flag, _ := field(format, "isDrc").(json.Boolean)
+		if !linked ||
+		   !strings.has_prefix(string(url), "https://") ||
+		   !has_bitrate ||
+		   bool(is_drc_flag) {continue}
+
+		acont: string
+		xlang: string
+		xtags_buf: []u8
+		defer delete(xtags_buf)
+		if tags, tagged := field(format, "xtags").(json.String); tagged && tags != "" {
+			encoded, valid := net.percent_decode(string(tags))
+			if !valid {continue}
+			decoded, err := base64.decode(encoded, base64.DEC_URL_TABLE)
+			delete(encoded)
+			if err != nil {continue}
+			xtags_buf = decoded
+			data := string(decoded)
+			if drc_val, has_drc := xtag_value(data, "drc"); has_drc && drc_val == "1" {continue}
+			acont, _ = xtag_value(data, "acont")
+			xlang, _ = xtag_value(data, "lang")
+		}
+
+		track_obj := field(format, "audioTrack")
+		track_id_raw, _ := field(track_obj, "id").(json.String)
+		display_raw, _ := field(track_obj, "displayName").(json.String)
+		is_default_val, has_default := field(track_obj, "audioIsDefault").(json.Boolean)
+
+		is_original := acont == "original"
+		is_descriptive := acont == "descriptive"
+		if !is_original && display_raw != "" {
+			low := strings.to_lower(string(display_raw))
+			if strings.contains(low, "original") {is_original = true}
+			if strings.contains(low, "descriptive") {is_descriptive = true}
+			delete(low)
+		}
+		is_default := has_default && bool(is_default_val)
+		tagged :=
+			track_id_raw != "" || display_raw != "" || acont != "" || xlang != "" || has_default
+		if tagged {has_tagged = true}
+
+		key: string
+		if track_id_raw != "" {
+			key = strings.clone(string(track_id_raw))
+		} else if xlang != "" || acont != "" {
+			key = strings.concatenate({xlang, ":", acont})
+		} else {
+			key = strings.clone("")
+		}
+
+		raw_label := string(display_raw)
+		if raw_label == "" {raw_label = xlang}
+		if raw_label == "" {raw_label = "Original"}
+		cleaned := clean_audio_label(raw_label, is_original, is_descriptive)
+		if cleaned == "" {cleaned = raw_label}
+
+		candidate := Audio_Track {
+			url            = string(url),
+			label          = cleaned,
+			bitrate        = int(bitrate),
+			is_opus        = is_opus,
+			is_original    = is_original,
+			is_default     = is_default,
+			is_descriptive = is_descriptive,
+		}
+
+		if existing, found := &by_key[key]; found {
+			if better_audio(candidate, existing^) {
+				delete(existing.url)
+				delete(existing.label)
+				existing^ = {
+					url            = strings.clone(candidate.url),
+					label          = strings.clone(candidate.label),
+					bitrate        = candidate.bitrate,
+					is_opus        = candidate.is_opus,
+					is_original    = candidate.is_original || existing.is_original,
+					is_default     = candidate.is_default || existing.is_default,
+					is_descriptive = candidate.is_descriptive || existing.is_descriptive,
+				}
+			}
+			delete(key)
+		} else {
+			by_key[key] = {
+				url            = strings.clone(candidate.url),
+				label          = strings.clone(candidate.label),
+				bitrate        = candidate.bitrate,
+				is_opus        = candidate.is_opus,
+				is_original    = candidate.is_original,
+				is_default     = candidate.is_default,
+				is_descriptive = candidate.is_descriptive,
+			}
+		}
+	}
+
+	tracks := make([dynamic]Audio_Track, 0, len(by_key))
+	for key, &tr in by_key {
+		// Drop untagged fallback formats when explicit tagged tracks exist.
+		if has_tagged && key == "" {continue}
+		// Move string ownership directly out of the map.
+		append(&tracks, tr)
+		tr.url, tr.label = "", ""
+	}
+
+	if len(tracks) == 0 {
+		// Some responses expose AAC only in a combined stream. Read its audio
+		// without reducing the independently selected video quality.
+		for format in combined {
+			mime, _ := field(format, "mimeType").(json.String)
+			url, _ := field(format, "url").(json.String)
+			if strings.has_prefix(string(url), "https://") &&
+			   strings.contains(string(mime), "mp4a.40.2") {
+				append(
+					&tracks,
+					Audio_Track {
+						url = strings.clone(string(url)),
+						label = strings.clone("Original"),
+						is_original = true,
+						is_default = true,
+					},
+				)
+				break
+			}
+		}
+	}
+
+	if len(tracks) > 1 {
+		slice.cold_sort_by(tracks[:], proc(a, b: Audio_Track) -> bool {
+			if a.is_original != b.is_original {return a.is_original}
+			if a.is_descriptive != b.is_descriptive {return !a.is_descriptive}
+			if a.is_default != b.is_default {return a.is_default}
+			return strings.compare(a.label, b.label) < 0
+		})
+	}
+	return tracks
+}
+
+// Return separate direct sources and all supported quality tiers, audio tracks,
+// subtitle tracks, and chapters. Returned strings remain owned by the caller.
 parse_player :: proc(
 	data: string,
 	limits: []Video_Limit = nil,
@@ -68,20 +289,11 @@ parse_player :: proc(
 	if status != "OK" {return {}, .Unavailable}
 	adaptive, _ := field(field(value, "streamingData"), "adaptiveFormats").(json.Array)
 	combined, _ := field(field(value, "streamingData"), "formats").(json.Array)
-	audio := original_audio(adaptive, allow_opus)
-	if audio.url == "" {
-		// Some responses expose AAC only in a combined stream. Read its audio
-		// without reducing the independently selected video quality.
-		for format in combined {
-			mime, _ := field(format, "mimeType").(json.String)
-			url, _ := field(format, "url").(json.String)
-			if strings.has_prefix(string(url), "https://") &&
-			   strings.contains(string(mime), "mp4a.40.2") {
-				audio.url = strings.clone(string(url)); break
-			}
-		}
+	audio_tracks := collect_audio_tracks(adaptive, combined, allow_opus)
+	if len(audio_tracks) == 0 {
+		audio_tracks_destroy(&audio_tracks)
+		return {}, .No_Direct_Stream
 	}
-	if audio.url == "" {return {}, .No_Direct_Stream}
 
 	// Keep the best supported stream per resolution bucket.
 	buckets := make(map[int]Video_Quality)
@@ -123,7 +335,10 @@ parse_player :: proc(
 			}
 		}
 	}
-	if len(buckets) == 0 {delete(audio.url); return {}, .No_Direct_Stream}
+	if len(buckets) == 0 {
+		audio_tracks_destroy(&audio_tracks)
+		return {}, .No_Direct_Stream
+	}
 
 	stream.qualities = make([dynamic]Video_Quality, 0, len(buckets))
 	for _, q in buckets {
@@ -141,12 +356,17 @@ parse_player :: proc(
 	stream.url = strings.clone(chosen.url)
 	stream.width, stream.height, stream.fps = chosen.width, chosen.height, chosen.fps
 	stream.is_pq = chosen.is_pq
-	stream.audio_url = audio.url
-	channel_id, _ := field(field(value, "videoDetails"), "channelId").(json.String)
+	stream.audio_tracks = audio_tracks
+	stream.audio_url = strings.clone(audio_tracks[0].url)
+	details := field(value, "videoDetails")
+	channel_id, _ := field(details, "channelId").(json.String)
 	stream.channel_id = strings.clone(string(channel_id))
-	title, _ := field(field(value, "videoDetails"), "title").(json.String)
+	title, _ := field(details, "title").(json.String)
 	stream.title = strings.clone(string(title))
-	seconds, _ := numeric(field(field(value, "videoDetails"), "lengthSeconds"))
+	seconds, _ := numeric(field(details, "lengthSeconds"))
 	if seconds > 0 {stream.duration_ms = seconds * 1000}
+	desc, _ := field(details, "shortDescription").(json.String)
+	stream.chapters = parse_chapters(string(desc), stream.duration_ms)
+	stream.subtitles = parse_caption_tracks(value)
 	return
 }
