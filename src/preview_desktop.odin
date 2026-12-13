@@ -662,10 +662,20 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!seek_pending.active && timeline.seek_target_ms == start + 30000)
 	model.seek_done(&timeline)
 	check_quality_ui(renderer, surface)
-	// Back hides visible controls first, then exits to grid on the second press.
-	assert(player_controls_visible())
+	// Back exits immediately while loading/buffering, and clears pending seek before hiding when loaded.
+	loaded = false
 	key(sdl.K_AC_BACK)
-	assert(!player_controls_visible() && !return_to_grid, "first back must hide controls")
+	assert(return_to_grid, "back while buffering must exit immediately")
+	return_to_grid = false
+	loaded = true
+	show_player_controls()
+	key(sdl.K_RIGHT)
+	assert(seek_pending.active && player_controls_visible())
+	key(sdl.K_AC_BACK)
+	assert(
+		!seek_pending.active && !player_controls_visible() && !return_to_grid,
+		"first back must cancel seek and hide controls",
+	)
 	key(sdl.K_AC_BACK)
 	assert(return_to_grid, "second back must exit player")
 	stop_playback()

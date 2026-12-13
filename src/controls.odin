@@ -175,6 +175,12 @@ player_key :: proc(code: sdl.Keycode) {
 		return
 	}
 
+	if !loaded && (code == sdl.K_ESCAPE || code == sdl.K_AC_BACK) {
+		return_to_grid = true
+		dirty = true
+		return
+	}
+
 	if !player_controls_visible() {
 		switch code {
 		case sdl.K_ESCAPE, sdl.K_AC_BACK:
@@ -952,6 +958,8 @@ show_player_controls :: proc() {
 hide_player_controls :: proc() {
 	player_controls_dismissed = true
 	controls_until = 0
+	seek_pending = {}
+	seek_preview = {}
 	player_focus = .Timeline
 	reset_timeline_animations()
 	dirty = true
