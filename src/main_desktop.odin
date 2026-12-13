@@ -27,6 +27,9 @@ main :: proc() {
 				{strings.trim_right(base, "/"), "/leantube/images"},
 			)
 		}
+		if base, err := os.user_state_dir(context.temp_allocator); err == nil && base != "" {
+			state_directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
+		}
 	}
 	window: ^sdl.Window
 	surface: ^sdl.Surface
@@ -87,7 +90,7 @@ main :: proc() {
 	defer clear_catalog()
 	defer {
 		close_login_screen()
-		stop_network(); close_search(); delete(sponsor_segments)
+		stop_network(); close_search(); clear_recent_searches(); delete(sponsor_segments)
 		clear_browse_history()
 		delete(browse_id); delete(browse_params); delete(browse_filter)
 	}
@@ -102,6 +105,7 @@ main :: proc() {
 		instant_animations = false
 	} else {
 		_ = load_config()
+		_ = load_recent_searches()
 		if start_network() {
 			start_default_section(window)
 		} else {

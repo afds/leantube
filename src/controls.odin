@@ -353,11 +353,7 @@ pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 			return
 		}
 		if search_editing {
-			if clay.PointerOver(clay.ID("search")) {
-				search_pointer(point[0], sdl.GetModState() & sdl.KMOD_SHIFT != {})
-			} else {
-				finish_search_input(sdl.GetRenderWindow(renderer))
-			}
+			search_controls_press(renderer, point)
 			return
 		}
 		if POINTER_CARD_HOLD {
@@ -479,11 +475,7 @@ controls_pointer :: proc(
 			return
 		}
 		if search_editing {
-			if activate {
-				if clay.PointerOver(clay.ID("search")) {
-					search_pointer(point[0], sdl.GetModState() & sdl.KMOD_SHIFT != {})
-				} else {finish_search_input(sdl.GetRenderWindow(renderer))}
-			}
+			search_controls_pointer(renderer, point, activate)
 			return
 		}
 		rail_buf: [len(Navigation)]Navigation

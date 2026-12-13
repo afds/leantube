@@ -17,6 +17,7 @@ start_text_input :: proc(window: ^sdl.Window) -> bool {return(
 	)}
 stop_text_input :: proc(window: ^sdl.Window) {if window != nil {_ = sdl.StopTextInput(window)}}
 update_text_input :: proc() {}
+has_screen_keyboard :: proc() -> bool {return sdl.HasScreenKeyboardSupport()}
 
 player_pause :: proc(value: bool) -> bool {
 	if active_mpv != nil {

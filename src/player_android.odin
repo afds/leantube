@@ -527,3 +527,4 @@ stop_text_input :: proc(window: ^sdl.Window) {
 }
 
 update_text_input :: proc() {}
+has_screen_keyboard :: proc() -> bool {return sdl.HasScreenKeyboardSupport()}

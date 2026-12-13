@@ -63,7 +63,7 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 			surface,
 			sample == "lih" ? "search-edit-caret-lih" : "search-edit-caret-ltn",
 		)
-		text := ttf.CreateText(nil, fonts[.Heading], raw_data(sample), c.size_t(len(sample)))
+		text := ttf.CreateText(nil, fonts[SEARCH_FONT], raw_data(sample), c.size_t(len(sample)))
 		assert(text != nil)
 		defer ttf.DestroyText(text)
 		left, right: ttf.SubString

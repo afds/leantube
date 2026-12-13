@@ -2,6 +2,7 @@
 package main
 
 import "./model"
+import "core:os"
 import "core:strings"
 import "core:sync/chan"
 import "core:testing"
@@ -10,7 +11,7 @@ import sdl "vendor:sdl3"
 @(test)
 search_input_replaces_the_old_query_and_back_cancels_editing :: proc(t: ^testing.T) {
 	catalog.query = strings.clone("old query")
-	defer {model.catalog_destroy(&catalog); close_search()}
+	defer {model.catalog_destroy(&catalog); close_search(); clear_recent_searches()}
 	edit_search(nil)
 	oversized := make([]u8, 513)
 	defer delete(oversized)
@@ -34,6 +35,38 @@ search_input_replaces_the_old_query_and_back_cancels_editing :: proc(t: ^testing
 	append_search_text(full)
 	append_search_text("x")
 	testing.expect_value(t, strings.to_string(search_text), full)
+
+	// Clear button resets query without closing search; Down moves into recent chips.
+	clear_search_input()
+	testing.expect(t, search_editing)
+	testing.expect_value(t, strings.to_string(search_text), "")
+	old_state := state_directory
+	dir := "/tmp/leantube-recent-search-test"
+	path := "/tmp/leantube-recent-search-test/recent_searches.json"
+	_ = os.remove(path)
+	state_directory = dir
+	defer {
+		_ = os.remove(path)
+		_ = os.remove(dir)
+		state_directory = old_state
+	}
+	record_recent_search("First")
+	record_recent_search("Second")
+	record_recent_search("first")
+	testing.expect_value(t, len(recent_searches), 2)
+	testing.expect_value(t, recent_searches[0], "first")
+	testing.expect(t, save_recent_searches())
+	clear_recent_searches()
+	testing.expect(t, load_recent_searches())
+	testing.expect_value(t, len(recent_searches), 2)
+	testing.expect_value(t, recent_searches[0], "first")
+	testing.expect_value(t, recent_searches[1], "Second")
+	search_key(sdl.K_DOWN, nil)
+	testing.expect_value(t, search_chip_focus, 0)
+	search_key(sdl.K_RIGHT, nil)
+	testing.expect_value(t, search_chip_focus, 1)
+	search_key(sdl.K_UP, nil)
+	testing.expect_value(t, search_chip_focus, -1)
 }
 
 @(test)

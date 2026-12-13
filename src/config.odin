@@ -122,6 +122,10 @@ save_config :: proc() -> bool {
 	data, error := json.marshal(payload, {pretty = true, use_spaces = false})
 	if error != nil {return false}
 	defer delete(data)
+	return write_atomic_file(path, data)
+}
+
+write_atomic_file :: proc(path: string, data: []u8) -> bool {
 	if dir := filepath.dir(path); dir != "" && dir != "." {
 		_ = os.make_directory_all(dir)
 	}

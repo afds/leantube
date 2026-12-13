@@ -94,6 +94,7 @@ update_text_input :: proc() {
 	)
 	wl_display_flush(window_display)
 }
+has_screen_keyboard :: proc() -> bool {return true}
 stop_text_input :: proc(window: ^sdl.Window) {
 	hide_keyboard()
 	if window != nil {_ = sdl.StopTextInput(window)}

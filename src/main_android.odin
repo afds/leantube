@@ -130,6 +130,7 @@ run_android :: proc() {
 		close_login_screen()
 		stop_network()
 		close_search()
+		clear_recent_searches()
 		clear_browse_history()
 		delete(browse_id)
 		delete(browse_params)
@@ -151,6 +152,7 @@ run_android :: proc() {
 		return
 	}
 	_ = load_config()
+	_ = load_recent_searches()
 	init_player()
 	if start_network() {
 		start_default_section(window)

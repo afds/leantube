@@ -85,6 +85,7 @@ main :: proc() {
 		close_login_screen()
 		stop_network()
 		close_search()
+		clear_recent_searches()
 		clear_browse_history()
 		delete(browse_id); delete(browse_params); delete(browse_filter)
 		clear_catalog()
@@ -141,6 +142,7 @@ main :: proc() {
 	if !open_tv_cursor() {fmt.eprintln("cursor failed:", sdl.GetError())}
 	if !open_text(renderer) {fmt.eprintln("UI assets failed:", sdl.GetError()); return}
 	_ = load_config()
+	_ = load_recent_searches()
 	init_player()
 	if start_network() {
 		if pending_control.action == .Open {apply_control(window)} else {
