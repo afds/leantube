@@ -33,12 +33,16 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 		}
 	}
 	density_changed := view_width == 0 || ui_scale != scale
-	changed := view_width != f32(width) || view_height != f32(height) || density_changed
+	height_changed := view_height != f32(height)
+	changed := view_width != f32(width) || height_changed || density_changed
 	view_width, view_height, ui_scale = f32(width), f32(height), scale
 	clay.SetLayoutDimensions({view_width, view_height})
 	if density_changed {
 		if !resize_text() {return false}
 		clay.ResetMeasureTextCache()
+	} else if height_changed && style_font_size(.Subtitle) != text_sizes[.Subtitle] {
+		clear_subtitle_texture()
+		if !resize_text_style(.Subtitle) {return false}
 	}
 	if changed {
 		if !open_icons(renderer) {return false}

@@ -93,6 +93,9 @@ Render_Assets :: struct {
 	icon_pixels:     c.int,
 	fade_textures:   [2]^sdl.Texture,
 	fade_heights:    [2]i32,
+	sub_texture:     ^sdl.Texture,
+	sub_w, sub_h:    c.int,
+	sub_key:         u64,
 }
 render_assets: Render_Assets
 
@@ -269,7 +272,7 @@ render :: proc(
 			commands = clay.EndLayout(0)
 		}
 	}
-	if !browsing && !draw_subtitles(controls_visible) {return false}
+	if !browsing && !draw_subtitles(renderer, controls_visible) {return false}
 	// Keep two screens in reserve for both remote and wheel scrolling.
 	if browsing && notice == "" {
 		scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))

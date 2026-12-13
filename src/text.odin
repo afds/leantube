@@ -16,14 +16,15 @@ Text_Style :: enum u16 {
 	Player_Title,
 	Subtitle,
 }
-BASE_TEXT_SIZES :: [Text_Style]u16 {
+@(rodata)
+BASE_TEXT_SIZES := [Text_Style]u16 {
 	.Body         = 32,
 	.Small        = 26,
 	.Caption      = 20,
 	.Heading      = 36,
 	.Title        = 56,
 	.Player_Title = 48,
-	.Subtitle     = 62,
+	.Subtitle     = 47,
 }
 text_sizes := BASE_TEXT_SIZES
 fonts: [Text_Style]^ttf.Font
@@ -74,11 +75,21 @@ frame_text :: proc(font: ^ttf.Font, display: string) -> ^ttf.Text {
 	return value
 }
 
+clear_subtitle_texture :: proc() {
+	if render_assets.sub_texture != nil {
+		sdl.DestroyTexture(render_assets.sub_texture)
+		render_assets.sub_texture = nil
+	}
+	render_assets.sub_w, render_assets.sub_h = 0, 0
+	render_assets.sub_key = 0
+}
+
 clear_text_cache :: proc() {
 	for _, entry in render_assets.text_cache {ttf.DestroyText(entry.text)}
 	delete(render_assets.text_cache)
 	render_assets.text_cache = nil
 	render_assets.text_cache_tick = 0
+	clear_subtitle_texture()
 }
 
 open_text :: proc(renderer: ^sdl.Renderer) -> bool {
@@ -162,16 +173,27 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	return true
 }
 
+style_font_size :: proc(style: Text_Style) -> u16 {
+	// Scale subtitles from video height so PC, ODROID, and TV keep the same proportion.
+	factor := style == .Subtitle && view_height > 0 ? view_height / 1080 : ui_scale
+	return u16(max(1, math.round(f32(BASE_TEXT_SIZES[style]) * factor)))
+}
+
+resize_text_style :: proc(style: Text_Style) -> bool {
+	size := style_font_size(style)
+	for fallback in fallback_fonts[style] {
+		if fallback != nil && !ttf.SetFontSize(fallback, f32(size)) {return false}
+	}
+	if !ttf.SetFontSize(fonts[style], f32(size)) {return false}
+	text_sizes[style] = size
+	digit_ink_shift[style] = digit_ink_shift_for(fonts[style])
+	return true
+}
+
 resize_text :: proc() -> bool {
 	clear_text_cache()
-	for base, style in BASE_TEXT_SIZES {
-		size := u16(max(1, math.round(f32(base) * ui_scale)))
-		for fallback in fallback_fonts[style] {
-			if fallback != nil && !ttf.SetFontSize(fallback, f32(size)) {return false}
-		}
-		if !ttf.SetFontSize(fonts[style], f32(size)) {return false}
-		text_sizes[style] = size
-		digit_ink_shift[style] = digit_ink_shift_for(fonts[style])
+	for _, style in BASE_TEXT_SIZES {
+		if !resize_text_style(style) {return false}
 	}
 	return true
 }
