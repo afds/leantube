@@ -30,6 +30,8 @@ interface ShowcaseConfig {
 		rate: number;
 		width: number;
 		height: number;
+		audio_tracks?: string[];
+		subtitles?: string[];
 		sponsors: { start_ms: number; end_ms: number }[];
 	};
 }

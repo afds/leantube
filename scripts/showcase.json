@@ -101,6 +101,8 @@
 		"rate": 1,
 		"width": 3840,
 		"height": 2160,
+		"audio_tracks": ["English", "Spanish"],
+		"subtitles": ["English"],
 		"sponsors": [
 			{
 				"start_ms": 559860,

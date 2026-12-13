@@ -34,6 +34,8 @@ Showcase_Manifest :: struct {
 		duration_ms, position_s, buffered_ahead_s:  f64,
 		rate:                                       f64,
 		width, height:                              int,
+		audio_tracks:                               []string,
+		subtitles:                                  []string,
 		sponsors:                                   []struct {
 			start_ms, end_ms: f64,
 		},
@@ -193,6 +195,13 @@ run_showcase :: proc(renderer: ^sdl.Renderer) {
 	}
 	for s in p.sponsors {
 		append(&sponsor_segments, sb.Segment{start_ms = s.start_ms, end_ms = s.end_ms})
+	}
+	for label in p.audio_tracks {
+		append(&player_audio_tracks, yt.Audio_Track{label = strings.clone(label)})
+	}
+	if len(player_audio_tracks) > 0 {player_audio_index = 0}
+	for label in p.subtitles {
+		append(&player_subtitles, yt.Subtitle_Track{label = strings.clone(label)})
 	}
 	player_channel_id = strings.clone(p.channel_id)
 	player_channel_avatar = load_showcase_texture(renderer, p.avatar_path, 2 * PLAYER_AVATAR_SIZE)
