@@ -148,7 +148,6 @@ mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring) -> string {
 }
 
 KMS_MODESET_HOLD_MS :: u64(4500)
-KMS_VIDEO_RECV_BYTES_PER_S :: i64(9 * 512 * 1024)
 
 @(private)
 display_native_size :: proc() -> (w, h: i32, density: f32, refresh_hz: f32) {
@@ -477,18 +476,12 @@ play_mpv_stream :: proc(
 	}
 	// Sources must outlive mpv_terminate_destroy so close_fn finishes first.
 	sources := MPV_Stream_Sources {
-		video_url      = stream.url,
-		audio_url      = stream.audio_url,
-		ua             = ua_cstr,
-		// Pace video cache fill on KMS so high-rate Ethernet bursts do not starve 4K60 scanout.
-		max_recv_speed = kms ? KMS_VIDEO_RECV_BYTES_PER_S : 0,
+		video_url = stream.url,
+		audio_url = stream.audio_url,
+		ua        = ua_cstr,
 	}
 
 	disp_w, disp_h, disp_scale, disp_hz := display_native_size()
-	osd_w, osd_h, osd_scale := disp_w, disp_h, disp_scale
-	if kms && stream.height > 1440 && stream.fps > 30 && (disp_w > 1920 || disp_h > 1080) {
-		osd_w, osd_h, osd_scale = 1920, 1080, 1
-	}
 	drm_mode: cstring = "preferred"
 	drm_mode_owned := false
 	is_pq := false
@@ -530,8 +523,8 @@ play_mpv_stream :: proc(
 	_ = mpv_set_option_string(mpv, "osd-level", "0")
 	_ = mpv_set_option_string(mpv, "cache", "yes")
 	_ = mpv_set_option_string(mpv, "cache-pause-initial", "yes")
-	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", kms ? "48MiB" : "150MiB")
-	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", kms ? "12" : "30")
+	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", "150MiB")
+	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "30")
 
 	if stream.audio_url != "" {
 		// audio-files is a colon-separated path list, so escape the scheme colon.
@@ -556,10 +549,6 @@ play_mpv_stream :: proc(
 		_ = mpv_set_option_string(mpv, "gpu-hwdec-interop", "drmprime-overlay")
 		_ = mpv_set_option_string(mpv, "drm-device", AMLOGIC_VPU_CARD)
 		_ = mpv_set_option_string(mpv, "drm-mode", drm_mode)
-		// Keep the Panfrost GL OSD plane at 1080p so 4K60 hardware overlay scanout does not drop frames.
-		if osd_w != disp_w || osd_h != disp_h {
-			_ = mpv_set_option_string(mpv, "drm-draw-surface-size", "1920x1080")
-		}
 		_ = mpv_set_option_string(mpv, "force-window", "immediate")
 		if mode_switched {
 			_ = mpv_set_option_string(mpv, "pause", "yes")
@@ -750,7 +739,7 @@ play_mpv_stream :: proc(
 			mpv_handle_event(mpv, ev, &state, osd_visible)
 			if state.done {return state.final_ms, state.finished, state.err_msg}
 			if !ov_ok && loaded {
-				ov, ov_ok = overlay_begin(osd_w, osd_h, osd_scale)
+				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
 			}
 			if state.show_osd {
 				osd_visible = true

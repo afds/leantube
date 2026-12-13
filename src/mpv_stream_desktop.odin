@@ -37,10 +37,9 @@ MPV_Stream_CB_Info :: struct {
 }
 
 MPV_Stream_Sources :: struct {
-	video_url:      string,
-	audio_url:      string,
-	ua:             cstring,
-	max_recv_speed: i64,
+	video_url: string,
+	audio_url: string,
+	ua:        cstring,
 }
 
 @(private = "file")
@@ -147,7 +146,6 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 		max_retries            = 2,
 		http3                  = true,
 		receive_buffer_request = 2 * 1024 * 1024,
-		max_recv_speed         = label == "video" ? sources.max_recv_speed : 0,
 		is_cancelled           = mpv_is_cancelled,
 		cancel_user            = s,
 		on_attempt             = mpv_on_attempt,
