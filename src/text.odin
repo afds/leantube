@@ -40,19 +40,25 @@ Text_Cache_Key :: struct {
 	hash: u64,
 }
 Text_Cache_Entry :: struct {
-	text: ^ttf.Text,
-	used: u64,
+	text:   ^ttf.Text,
+	height: c.int,
+	used:   u64,
 }
 
-// Reuse shaped text by content so scrolling and focus shifts keep cached glyphs.
-frame_text :: proc(font: ^ttf.Font, display: string) -> ^ttf.Text {
+// Reuse shaped text and measured height by content so scrolling avoids per-frame re-measurement.
+frame_text :: proc(font: ^ttf.Font, display: string) -> (^ttf.Text, c.int) {
 	key := Text_Cache_Key{font, hash.fnv64a(transmute([]u8)display)}
 	if entry, found := &render_assets.text_cache[key]; found {
-		if string(cstring(entry.text.text)) != display &&
-		   !ttf.SetTextString(entry.text, raw_data(display), c.size_t(len(display))) {return nil}
+		if string(cstring(entry.text.text)) != display {
+			if !ttf.SetTextString(entry.text, raw_data(display), c.size_t(len(display))) {
+				return nil, 0
+			}
+			entry.height = 0
+			_ = ttf.GetTextSize(entry.text, nil, &entry.height)
+		}
 		render_assets.text_cache_tick += 1
 		entry.used = render_assets.text_cache_tick
-		return entry.text
+		return entry.text, entry.height
 	}
 	if len(render_assets.text_cache) >= TEXT_CACHE_LIMIT {
 		oldest: Text_Cache_Key
@@ -69,10 +75,12 @@ frame_text :: proc(font: ^ttf.Font, display: string) -> ^ttf.Text {
 		raw_data(display),
 		c.size_t(len(display)),
 	)
-	if value == nil {return nil}
+	if value == nil {return nil, 0}
+	height: c.int
+	_ = ttf.GetTextSize(value, nil, &height)
 	render_assets.text_cache_tick += 1
-	render_assets.text_cache[key] = {value, render_assets.text_cache_tick}
-	return value
+	render_assets.text_cache[key] = {value, height, render_assets.text_cache_tick}
+	return value, height
 }
 
 clear_subtitle_texture :: proc() {

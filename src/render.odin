@@ -36,8 +36,8 @@ measure_text :: proc "c" (
 }
 // All platforms share one Clay context with the same limits.
 open_clay :: proc() -> []u8 {
-	clay.SetMaxElementCount(8192)
-	clay.SetMaxMeasureTextCacheWordCount(32768)
+	clay.SetMaxElementCount(2048)
+	clay.SetMaxMeasureTextCacheWordCount(8192)
 	memory := make([]u8, int(clay.MinMemorySize()))
 	clay.Initialize(
 		clay.CreateArenaWithCapacityAndMemory(uint(len(memory)), raw_data(memory)),
@@ -210,6 +210,19 @@ render :: proc(
 	} else if player_menu_open() && wheel != 0 {
 		if pos, limit, ok := scroll_bounds(clay.ID("player-menu-scroll")); ok {
 			pos^ = clamp(pos^ + wheel * scaled(120), -limit, 0)
+		}
+	}
+	if browsing &&
+	   library_focus_pending &&
+	   row_revision == catalog_revision &&
+	   row_columns == grid_columns &&
+	   row_scale == ui_scale &&
+	   row_width == grid_metrics().card_width &&
+	   len(row_heights) > 0 {
+		if scroll := clay.GetScrollContainerData(clay.ID("library-scroll"));
+		   scroll.found && scroll.scrollContainerDimensions.height > 0 {
+			_ = reveal_selected_video()
+			library_focus_pending = false
 		}
 	}
 	controls_visible := !browsing && player_controls_visible()
@@ -424,12 +437,10 @@ render_commands :: proc(
 			defer if owned {delete(display)}
 			if display == "" {continue}
 			color := text.textColor
-			value := frame_text(font, display)
+			value, text_h := frame_text(font, display)
 			if value == nil {return false}
 			draw_y := box.y
-			text_h: c.int
-			if font_h := ttf.GetFontHeight(font);
-			   ttf.GetTextSize(value, nil, &text_h) && text_h > font_h {
+			if font_h := ttf.GetFontHeight(font); text_h > font_h {
 				draw_y -= f32(text_h - font_h) * 0.5
 			}
 			ok :=

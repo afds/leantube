@@ -303,7 +303,7 @@ search_pointer :: proc(x: f32, extend: bool = false) {
 
 render_search_text :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, clip: sdl.Rect) -> bool {
 	value := strings.to_string(search_text)
-	text := frame_text(fonts[SEARCH_FONT], value == "" ? "Search YouTube" : value)
+	text, _ := frame_text(fonts[SEARCH_FONT], value == "" ? "Search YouTube" : value)
 	if text == nil {return false}
 	caret, caret_ok := search_text_x(text, search_editor.selection[0])
 	anchor, anchor_ok := search_text_x(text, search_editor.selection[1])
