@@ -25,10 +25,35 @@ Response :: struct {
 	body:   [dynamic]u8,
 }
 
+@(private = "package")
+CA_CACHE_TIMEOUT_S :: c.long(86400)
+
 @(private = "file")
 curl_global_mutex: sync.Mutex
 @(private = "file")
 curl_global_refs: int
+@(private = "file")
+curl_share: ^curl.CURLSH
+@(private = "file")
+curl_share_locks: [len(curl.lock_data)]sync.Mutex
+
+@(private = "file")
+curl_share_lock_slot :: proc "contextless" (data: curl.lock_data) -> int {
+	idx := int(data)
+	return idx >= 0 && idx < len(curl_share_locks) ? idx : 0
+}
+
+@(private = "file")
+curl_share_lock :: proc "c" (_: ^curl.CURL, data: curl.lock_data, _: curl.lock_access, _: rawptr) {
+	context = runtime.default_context()
+	sync.mutex_lock(&curl_share_locks[curl_share_lock_slot(data)])
+}
+
+@(private = "file")
+curl_share_unlock :: proc "c" (_: ^curl.CURL, data: curl.lock_data, _: rawptr) {
+	context = runtime.default_context()
+	sync.mutex_unlock(&curl_share_locks[curl_share_lock_slot(data)])
+}
 
 @(private = "file")
 retain_curl_global :: proc() -> curl.code {
@@ -36,6 +61,13 @@ retain_curl_global :: proc() -> curl.code {
 	if curl_global_refs == 0 {
 		code := curl.global_init(c.long(curl.GLOBAL_DEFAULT))
 		if code != .E_OK {return code}
+		if share := curl.share_init(); share != nil {
+			_ = curl.share_setopt(share, .CURLSHOPT_LOCKFUNC, curl_share_lock)
+			_ = curl.share_setopt(share, .CURLSHOPT_UNLOCKFUNC, curl_share_unlock)
+			_ = curl.share_setopt(share, .CURLSHOPT_SHARE, curl.lock_data.DNS)
+			_ = curl.share_setopt(share, .CURLSHOPT_SHARE, curl.lock_data.SSL_SESSION)
+			curl_share = share
+		}
 	}
 	curl_global_refs += 1
 	return .E_OK
@@ -46,7 +78,13 @@ release_curl_global :: proc() {
 	sync.guard(&curl_global_mutex)
 	if curl_global_refs == 0 {return}
 	curl_global_refs -= 1
-	if curl_global_refs == 0 {curl.global_cleanup()}
+	if curl_global_refs == 0 {
+		if curl_share != nil {
+			_ = curl.share_cleanup(curl_share)
+			curl_share = nil
+		}
+		curl.global_cleanup()
+	}
 }
 
 // Open before starting the network worker; close after joining it.
@@ -142,6 +180,8 @@ request :: proc(
 		curl.easy_setopt(handle, .MAXREDIRS, c.long(5)) or_return
 		curl.easy_setopt(handle, .FOLLOWLOCATION, c.long(1)) or_return
 	}
+	if curl_share != nil {_ = curl.easy_setopt(handle, .SHARE, curl_share)}
+	_ = curl.easy_setopt(handle, .CA_CACHE_TIMEOUT, CA_CACHE_TIMEOUT_S)
 	if client.ca_file != nil {curl.easy_setopt(handle, .CAINFO, client.ca_file) or_return}
 	if client.cancel != nil {
 		if sync.atomic_load(client.cancel) {return {}, curl.code.E_ABORTED_BY_CALLBACK}

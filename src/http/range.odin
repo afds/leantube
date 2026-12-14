@@ -251,6 +251,7 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	curl.easy_setopt(r.handle, .REDIR_PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(r.handle, .SSL_VERIFYPEER, c.long(1)) or_return
 	curl.easy_setopt(r.handle, .SSL_VERIFYHOST, c.long(2)) or_return
+	_ = curl.easy_setopt(r.handle, .CA_CACHE_TIMEOUT, CA_CACHE_TIMEOUT_S)
 	if r.ca_file != "" {
 		ca := strings.clone_to_cstring(r.ca_file)
 		defer delete(ca)
