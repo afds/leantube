@@ -96,7 +96,8 @@ reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplay
 	-l:libcurl.so.4 -l:libssl.so.4 -l:libcrypto.so.4 -lz -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o "$stage/$app_main"
 cp -a app/. "$stage/"
-rm -f "$stage/icon.svg"
+# Fonts are embedded in the binary via #load; keep only their license files.
+rm -f "$stage/icon.svg" "$stage"/fonts/*.ttf
 mkdir -p "$stage/lib"
 cp -a "$WEBOS_PLATFORM/runtime/." "$stage/lib/"
 cp -a "$WEBOS_PLATFORM/licenses/." "$stage/licenses/"
@@ -108,4 +109,8 @@ for library in libavformat.so.63 libavcodec.so.63 libavutil.so.61; do
 	cp -L "$prefix/lib/$library" "$stage/lib/$library"
 done
 cp "$prefix/share/licenses/FFmpeg.txt" "$stage/licenses/FFmpeg.txt"
+if [[ $mode != dev ]]; then
+	"$WEBOS_SDK/bin/arm-webos-linux-gnueabi-strip" --strip-unneeded \
+		"$stage/$app_main" "$stage/lib/libplayerAPIs_C.so" "$stage/lib/libstdc++.so.6"
+fi
 printf 'built %s for webOS ARM32 soft-float (%s)\n' "$stage/$app_main" "$mode"
