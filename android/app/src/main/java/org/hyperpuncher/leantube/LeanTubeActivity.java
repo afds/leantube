@@ -13,7 +13,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.ext.SdkExtensions;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -29,7 +28,6 @@ import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
-import androidx.annotation.RequiresApi;
 import androidx.annotation.RequiresExtension;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -97,7 +95,6 @@ public class LeanTubeActivity extends SDLActivity {
 	private AspectRatioFrameLayout aspectFrame;
 	private SurfaceView videoSurface;
 	private ExoPlayer exoPlayer;
-	@Nullable private Object httpEngine;
 	@Nullable private ExecutorService httpExecutor;
 	@Nullable private ProgressiveMediaSource.Factory videoSourceFactory;
 	@Nullable private ProgressiveMediaSource.Factory audioSourceFactory;
@@ -183,6 +180,7 @@ public class LeanTubeActivity extends SDLActivity {
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
+		LeanTubeHttp.init(this);
 		super.onCreate(savedInstanceState);
 		if (mLayout != null) {
 			videoContainer = new FrameLayout(this);
@@ -262,10 +260,6 @@ public class LeanTubeActivity extends SDLActivity {
 			exoPlayer.release();
 			exoPlayer = null;
 		}
-		if (httpEngine != null && hasHttpEngine()) {
-			HttpEngineSupport.shutdown(httpEngine);
-			httpEngine = null;
-		}
 		if (httpExecutor != null) {
 			httpExecutor.shutdown();
 			httpExecutor = null;
@@ -273,6 +267,9 @@ public class LeanTubeActivity extends SDLActivity {
 		videoSourceFactory = null;
 		audioSourceFactory = null;
 		super.onDestroy();
+		if (isFinishing()) {
+			LeanTubeHttp.shutdown();
+		}
 	}
 
 	private ExoPlayer ensurePlayer() {
@@ -410,18 +407,6 @@ public class LeanTubeActivity extends SDLActivity {
 		return exoPlayer;
 	}
 
-	private static boolean hasHttpEngine() {
-		return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-			&& SdkExtSupport.hasHttpEngine();
-	}
-
-	@RequiresApi(Build.VERSION_CODES.R)
-	private static final class SdkExtSupport {
-		static boolean hasHttpEngine() {
-			return SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 7;
-		}
-	}
-
 	private void ensureMediaSourceFactories() {
 		if (videoSourceFactory != null && audioSourceFactory != null) {
 			return;
@@ -434,19 +419,19 @@ public class LeanTubeActivity extends SDLActivity {
 
 		HttpDataSource.Factory primaryFactory = tcpFactory;
 		HttpDataSource.Factory fallbackFactory = null;
-		if (hasHttpEngine()) {
+		LeanTubeHttp.init(this);
+		Object engine = LeanTubeHttp.getHttpEngine();
+		if (engine != null && LeanTubeHttp.hasHttpEngine()) {
 			try {
-				httpEngine = HttpEngineSupport.create(getApplicationContext());
 				httpExecutor = Executors.newCachedThreadPool(r -> {
 					Thread t = new Thread(r, "LeanTube-HTTP");
 					t.setDaemon(true);
 					return t;
 				});
-				primaryFactory = HttpEngineSupport.createFactory(httpEngine, httpExecutor);
+				primaryFactory = HttpEngineSupport.createFactory(engine, httpExecutor);
 				fallbackFactory = tcpFactory;
 				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/3+HTTP/2) fallback=TCP");
 			} catch (Throwable t) {
-				httpEngine = null;
 				if (httpExecutor != null) {
 					httpExecutor.shutdown();
 					httpExecutor = null;
@@ -474,28 +459,12 @@ public class LeanTubeActivity extends SDLActivity {
 
 	@RequiresExtension(extension = Build.VERSION_CODES.S, version = 7)
 	private static final class HttpEngineSupport {
-		static Object create(Context context) {
-			return new HttpEngine.Builder(context)
-				.setUserAgent("leantube")
-				.setEnableQuic(true)
-				.setEnableHttp2(true)
-				.setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISABLED, 0L)
-				.build();
-		}
-
 		static HttpDataSource.Factory createFactory(Object engine, ExecutorService executor) {
 			return new HttpEngineDataSource.Factory((HttpEngine) engine, executor)
 				.setUserAgent("leantube")
 				.setConnectionTimeoutMs(5000)
 				.setReadTimeoutMs(3000)
 				.setResetTimeoutOnRedirects(true);
-		}
-
-		static void shutdown(Object engine) {
-			try {
-				((HttpEngine) engine).shutdown();
-			} catch (Throwable ignored) {
-			}
 		}
 	}
 
