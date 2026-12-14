@@ -284,7 +284,7 @@ public class LeanTubeActivity extends SDLActivity {
 			.setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
 			.build();
 		DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-			.setBufferDurationsMs(15_000, 30_000, 1_000, 2_000)
+			.setBufferDurationsMs(15_000, 30_000, 500, 1_500)
 			.build();
 		exoPlayer = new ExoPlayer.Builder(this, renderersFactory)
 			.setLoadControl(loadControl)
