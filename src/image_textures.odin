@@ -8,7 +8,13 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 // Retain visible feed images, not entire pages. SDL owns reference counting.
-IMAGE_TEXTURE_BYTES :: 64 * 1024 * 1024
+IMAGE_TEXTURE_BYTES ::
+	24 *
+	1024 *
+	1024 when ODIN_PLATFORM_SUBTARGET == .Default &&
+	ODIN_ARCH == .arm32 else 64 *
+	1024 *
+	1024
 Image_Key :: struct {
 	source: u64,
 	target: i32,

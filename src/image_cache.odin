@@ -180,7 +180,9 @@ load_cached_image :: proc(
 
 	bytes: [dynamic]u8
 	if strings.has_prefix(source, "https://") {
-		response, error := fetch(client, source)
+		fetch_url, owned_url := sized_avatar_url(source, target)
+		defer if owned_url {delete(fetch_url)}
+		response, error := fetch(client, fetch_url)
 		if error == nil &&
 		   response.status == 200 {bytes = response.body} else {delete(response.body)}
 	} else {
@@ -201,6 +203,27 @@ load_cached_image :: proc(
 		}
 	}
 	return surface
+}
+
+// Request a standard CDN avatar tier instead of downloading and downscaling 900x900 images.
+sized_avatar_url :: proc(url: string, target: i32) -> (string, bool) {
+	if target <= 0 {return url, false}
+	if !(strings.has_prefix(url, "https://yt3.ggpht.com/") ||
+		   strings.has_prefix(url, "https://yt3.googleusercontent.com/")) {
+		return url, false
+	}
+	slash := strings.last_index_byte(url, '/')
+	if slash < 0 {return url, false}
+	marker := strings.index(url[slash:], "=s")
+	if marker < 0 {return url, false}
+	num_start := slash + marker + 2
+	num_end := num_start
+	for num_end < len(url) && url[num_end] >= '0' && url[num_end] <= '9' {num_end += 1}
+	if num_end == num_start {return url, false}
+	current, ok := strconv.parse_int(url[num_start:num_end])
+	desired := max(240, int(target))
+	if !ok || current <= desired {return url, false}
+	return fmt.aprintf("%s%d%s", url[:num_start], desired, url[num_end:]), true
 }
 
 // Decode and prefilter on the worker. The result owns its pixels, not bytes.

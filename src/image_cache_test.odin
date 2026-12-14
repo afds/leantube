@@ -381,3 +381,20 @@ avatar_lookups_deduplicate_serialize_and_defer_offscreen_cards :: proc(t: ^testi
 		testing.expect_value(t, avatar_test.fetches, 3)
 	}
 }
+
+@(test)
+sized_avatar_url_clamps_oversized_google_avatars :: proc(t: ^testing.T) {
+	big := "https://yt3.ggpht.com/abc123=s900-c-k-c0x00ffffff-no-rj"
+	small, owned := sized_avatar_url(big, 72)
+	defer if owned {delete(small)}
+	testing.expect(t, owned)
+	testing.expect_value(t, small, "https://yt3.ggpht.com/abc123=s240-c-k-c0x00ffffff-no-rj")
+
+	unchanged, owned2 := sized_avatar_url("https://yt3.ggpht.com/abc123=s88-c-k", 72)
+	testing.expect(t, !owned2)
+	testing.expect_value(t, unchanged, "https://yt3.ggpht.com/abc123=s88-c-k")
+
+	other, owned3 := sized_avatar_url("https://images.example/avatar=s900", 72)
+	testing.expect(t, !owned3)
+	testing.expect_value(t, other, "https://images.example/avatar=s900")
+}
