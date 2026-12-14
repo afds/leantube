@@ -140,14 +140,18 @@ preserve_catalog_images :: proc() {
 
 append_image_request :: proc(
 	jobs: ^[dynamic]Image_Request,
+	seen: ^map[Image_Key]struct{},
 	source: string,
 	slot: ^^sdl.Texture,
 	index: int,
 	target: i32,
 ) -> bool {
 	if source == "" || slot^ != nil {return false}
-	slot^ = take_image_texture(image_key(source, target))
+	key := image_key(source, target)
+	slot^ = take_image_texture(key)
 	if slot^ != nil {return true}
+	if key in seen^ {return false}
+	seen^[key] = {}
 	append(
 		jobs,
 		Image_Request{source = strings.clone(source), index = index, target = target, page = page},
@@ -155,14 +159,17 @@ append_image_request :: proc(
 	return false
 }
 
-// Restore cached images for new cards. Queue only missing images.
+// Restore cached images for new cards. Queue only missing unique images.
 queue_catalog_images :: proc(first_cover: int) {
 	jobs: [dynamic]Image_Request
+	seen: map[Image_Key]struct{}
+	defer {delete(jobs); delete(seen)}
 	restored := 0
 	if first_cover == 0 {
 		restored = int(
 			append_image_request(
 				&jobs,
+				&seen,
 				catalog.channel.avatar_url,
 				&channel_avatar,
 				-1,
@@ -178,6 +185,7 @@ queue_catalog_images :: proc(first_cover: int) {
 			restored += int(
 				append_image_request(
 					&jobs,
+					&seen,
 					card_image_source(video, avatar),
 					slot,
 					index,
@@ -188,17 +196,19 @@ queue_catalog_images :: proc(first_cover: int) {
 	}
 	fmt.printf("images restored=%d queued=%d\n", restored, len(jobs))
 	queue_images(jobs[:], first_cover == 0)
-	delete(jobs)
 }
 
 // Cover, card avatar, channel, and player avatar replies share one upload path.
 apply_image :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 	slot := &channel_avatar
-	if result.kind == .Channel_Avatar && result.playback != 0 {
+	is_player_avatar := result.kind == .Channel_Avatar && result.playback != 0
+	if is_player_avatar {
 		if browsing || result.playback != playback {return}
 		slot = &player_channel_avatar
 	}
-	if result.kind == .Cover || result.index >= 0 {
+	is_card := result.kind == .Cover || result.index >= 0
+	is_avatar := result.kind == .Channel_Avatar
+	if is_card {
 		index := result.index
 		if index < 0 || index >= len(textures) {return}
 		slot = result.kind == .Cover ? &textures[index] : &card_avatars[index]
@@ -208,5 +218,36 @@ apply_image :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 	if texture == nil {return}
 	if slot^ != nil {sdl.DestroyTexture(slot^)}
 	slot^ = texture
+	if !is_player_avatar {
+		if !is_card {
+			retain_image_texture(
+				image_key(catalog.channel.avatar_url, 2 * CHANNEL_AVATAR_SIZE),
+				texture,
+			)
+		} else {
+			key: Image_Key
+			for video in catalog.videos {
+				if video.cover_index == result.index {
+					target := is_avatar ? card_avatar_target(video) : 0
+					key = image_key(card_image_source(video, is_avatar), target)
+					break
+				}
+			}
+			if key != {} {
+				retain_image_texture(key, texture)
+				// Share one GPU texture across all cards with the same source and target.
+				slots := is_avatar ? card_avatars[:] : textures[:]
+				for video in catalog.videos {
+					idx := video.cover_index
+					if idx < 0 || idx >= len(slots) || slots[idx] != nil {continue}
+					target := is_avatar ? card_avatar_target(video) : 0
+					if image_key(card_image_source(video, is_avatar), target) == key {
+						texture.refcount += 1
+						slots[idx] = texture
+					}
+				}
+			}
+		}
+	}
 	dirty = true
 }

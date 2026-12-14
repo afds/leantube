@@ -374,7 +374,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 					model.Video {
 						title = fmt.aprintf("next-page video %d", i),
 						cover_index = first_cover + i,
-						thumbnail_url = strings.clone("https://images.example/next-page"),
+						thumbnail_url = fmt.aprintf("https://images.example/next-page/%d", i),
 						duration_ms = 100000,
 						duration_label = strings.clone("01:40"),
 					},
