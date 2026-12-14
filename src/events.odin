@@ -47,6 +47,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	case .WINDOW_RESIZED,
 	     .WINDOW_PIXEL_SIZE_CHANGED,
 	     .WINDOW_DISPLAY_SCALE_CHANGED,
+	     .WINDOW_SAFE_AREA_CHANGED,
 	     .DISPLAY_ORIENTATION:
 		stop_touch()
 		view_settle_frames = max(view_settle_frames, 2)

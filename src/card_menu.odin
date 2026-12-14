@@ -154,6 +154,7 @@ read_watch_later_membership :: proc(actions: []model.Card_Action) -> model.Watch
 }
 
 open_card_menu :: proc() {
+	close_channel_sort()
 	close_card_menu()
 	if selected < 0 || selected >= len(catalog.videos) {return}
 	for action in catalog.videos[selected].actions {
@@ -244,9 +245,7 @@ card_menu_key :: proc(code: sdl.Keycode) {
 }
 
 card_menu_pointer :: proc(activate: bool) {
-	if activate &&
-	   pointer_press == nil &&
-	   !clay.PointerOver(clay.ID("card-menu")) {dismiss_card_menu(); return}
+	if activate && pointer_outside(clay.ID("card-menu")) {dismiss_card_menu(); return}
 	if card_menu_waiting || card_action_done_until != 0 {return}
 	for _, i in card_menu_actions {
 		if pointer_hit(clay.ID("card-action", u32(i))) {
@@ -274,20 +273,21 @@ card_action_icon :: proc(action: model.Card_Action) -> (glyph: Icon) {
 
 card_menu_layout :: proc() {
 	modal_scrim()
+	radius := scaled(20)
+	max_w := min(scaled(720), safe_width() - scaled(mobile_portrait() ? 32 : 64))
+	max_h := safe_height() - scaled(64)
 	if clay.UI(clay.ID("card-menu"))(
 	{
 		layout = {
 			sizing = {
-				width = clay.SizingFit({max = min(scaled(720), view_width - scaled(64))}),
-				height = clay.SizingFit({max = view_height - scaled(64)}),
+				width = clay.SizingFit({max = max_w}),
+				height = clay.SizingFit({max = max_h}),
 			},
-			layoutDirection = .TopToBottom,
-			padding = clay.PaddingAll(spacing(20)),
-			childGap = spacing(12),
+			padding = clay.PaddingAll(1),
 		},
 		userData = &POPUP_SHADOW,
-		backgroundColor = COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(24)),
+		backgroundColor = COLOR_BORDER,
+		cornerRadius = clay.CornerRadiusAll(radius),
 		floating = {
 			attachTo = .Root,
 			attachment = {element = .CenterCenter, parent = .CenterCenter},
@@ -295,42 +295,62 @@ card_menu_layout :: proc() {
 		},
 	},
 	) {
-		if card_menu_error != "" {label(card_menu_error, .Small, COLOR_MUTED)}
-		if clay.UI(clay.ID("card-menu-scroll"))(
+		if clay.UI()(
 		{
 			layout = {
-				sizing = {
-					width = clay.SizingGrow({}),
-					height = clay.SizingFit({max = max(scaled(72), view_height - scaled(192))}),
-				},
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingFit({max = max_h - 2})},
 				layoutDirection = .TopToBottom,
-				childGap = spacing(4),
+				padding = clay.PaddingAll(spacing(16)),
+				childGap = spacing(10),
 			},
-			clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+			backgroundColor = COLOR_SURFACE,
+			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
 		},
 		) {
-			for action, i in card_menu_actions {
-				if clay.UI(clay.ID("card-action", u32(i)))(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(scaled(72)),
-						},
-						padding = padding(16, 16, 8, 8),
-						childGap = spacing(16),
-						childAlignment = {y = .Center},
+			if card_menu_error != "" {label(card_menu_error, .Small, COLOR_MUTED)}
+			if clay.UI(clay.ID("card-menu-scroll"))(
+			{
+				layout = {
+					sizing = {
+						width = clay.SizingGrow({}),
+						height = clay.SizingFit(
+							{max = max(scaled(72), safe_height() - scaled(128))},
+						),
 					},
-					backgroundColor = i == card_menu_selected ? COLOR_TRACK : COLOR_SURFACE,
-					cornerRadius = clay.CornerRadiusAll(scaled(12)),
+					layoutDirection = .TopToBottom,
+					childGap = spacing(4),
 				},
-				) {
-					glyph := card_action_icon(action)
-					if i == card_menu_selected {
-						if card_menu_waiting {glyph = .Spinner} else if card_action_done_until != 0 {glyph = .Check}
+				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+			},
+			) {
+				for action, i in card_menu_actions {
+					id := clay.ID("card-action", u32(i))
+					focused := !touch_mode && i == card_menu_selected
+					hovered := pointer_hovered(id)
+					bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
+					fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
+					if clay.UI(id)(
+					{
+						layout = {
+							sizing = {
+								width = clay.SizingGrow({}),
+								height = clay.SizingFixed(scaled(68)),
+							},
+							padding = padding(16, 20, 8, 8),
+							childGap = spacing(16),
+							childAlignment = {y = .Center},
+						},
+						backgroundColor = bg,
+						cornerRadius = clay.CornerRadiusAll(scaled(12)),
+					},
+					) {
+						glyph := card_action_icon(action)
+						if i == card_menu_selected {
+							if card_menu_waiting {glyph = .Spinner} else if card_action_done_until != 0 {glyph = .Check}
+						}
+						icon(glyph, 28, focused ? &TINT_DARK : nil)
+						label(action.label, .Small, fg)
 					}
-					icon(glyph, 32)
-					label(action.label, .Small)
 				}
 			}
 		}

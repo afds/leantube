@@ -203,7 +203,9 @@ retry_login :: proc() {
 }
 
 login_layout :: proc() {
-	width := min(scaled(1200), view_width - scaled(128))
+	portrait := mobile_portrait()
+	pad := u16(portrait ? 20 : 48)
+	width := min(scaled(1200), safe_width() - scaled(portrait ? 40 : 128))
 	stacked := view_width < scaled(1000)
 	qr_size := scaled(stacked ? 256 : 400)
 	if clay.UI(clay.ID("login-root"))(
@@ -211,7 +213,7 @@ login_layout :: proc() {
 		layout = {
 			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 			childAlignment = {x = .Center, y = .Center},
-			padding = clay.PaddingAll(spacing(48)),
+			padding = safe_padding(pad, pad, pad, pad),
 		},
 	},
 	) {
@@ -261,12 +263,26 @@ login_layout :: proc() {
 					if clay.UI(clay.ID("login-code"))(
 					{
 						layout = {
-							sizing = {height = clay.SizingFixed(scaled(52))},
-							childAlignment = {y = .Center},
+							sizing = {height = clay.SizingFixed(scaled(64))},
+							padding = clay.PaddingAll(1),
 						},
+						backgroundColor = login_code != "" ? COLOR_BORDER : clay.Color{},
+						cornerRadius = clay.CornerRadiusAll(scaled(14)),
 					},
 					) {
-						if login_code != "" {label(login_code, .Body)}
+						if login_code != "" {
+							if clay.UI()(
+							{
+								layout = {
+									sizing = {height = clay.SizingGrow({})},
+									padding = padding(20, 20, 0, 0),
+									childAlignment = {x = .Center, y = .Center},
+								},
+								backgroundColor = COLOR_SURFACE,
+								cornerRadius = clay.CornerRadiusAll(max(0, scaled(14) - 1)),
+							},
+							) {label(login_code, .Heading)}
+						}
 					}
 				}
 				if clay.UI()(
@@ -287,11 +303,13 @@ login_layout :: proc() {
 						login_action("login-retry", "Try again", login_retry_selected)
 					}
 				}
-				label(
-					signed_in ? "Press Back to cancel" : "Press Back to search without an account",
-					.Caption,
-					COLOR_MUTED,
-				)
+				if !touch_mode {
+					label(
+						signed_in ? "Press Back to cancel" : "Press Back to search without an account",
+						.Caption,
+						COLOR_MUTED,
+					)
+				}
 			}
 			if clay.UI(clay.ID("login-scan"))(
 			{
@@ -354,7 +372,7 @@ login_layout :: proc() {
 }
 
 login_action :: proc(id, text: string, selected: bool) {
-	active := selected || pointer_hovered(clay.ID(id))
+	active := (!touch_mode && selected) || pointer_hovered(clay.ID(id))
 	if clay.UI(clay.ID(id))(
 	{
 		layout = {
@@ -423,18 +441,14 @@ account_button :: proc(compact: bool = false, size: f32 = 56) {
 
 account_menu_layout :: proc() {
 	modal_scrim()
-	width := min(scaled(640), view_width - scaled(64))
+	width := min(scaled(640), safe_width() - scaled(mobile_portrait() ? 32 : 64))
+	radius := scaled(24)
 	if clay.UI(clay.ID("account-menu"))(
 	{
-		layout = {
-			sizing = {width = clay.SizingFixed(width)},
-			layoutDirection = .TopToBottom,
-			childGap = spacing(8),
-			padding = clay.PaddingAll(spacing(24)),
-		},
+		layout = {sizing = {width = clay.SizingFixed(width)}, padding = clay.PaddingAll(1)},
 		userData = &POPUP_SHADOW,
-		backgroundColor = COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(24)),
+		backgroundColor = COLOR_BORDER,
+		cornerRadius = clay.CornerRadiusAll(radius),
 		floating = {
 			attachTo = .Root,
 			attachment = {element = .CenterCenter, parent = .CenterCenter},
@@ -445,49 +459,106 @@ account_menu_layout :: proc() {
 		if clay.UI()(
 		{
 			layout = {
+				sizing = {width = clay.SizingGrow({})},
 				layoutDirection = .TopToBottom,
-				childGap = spacing(4),
-				padding = padding(12, 12, 4, 16),
+				childGap = spacing(8),
+				padding = clay.PaddingAll(spacing(24)),
 			},
+			backgroundColor = COLOR_SURFACE,
+			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
 		},
 		) {
-			label("Accounts", .Heading)
-			label("Choose a YouTube account", .Small, COLOR_MUTED)
-		}
-		for token, i in auth_accounts {
-			selected := i == auth_active
-			avatar := account_avatars[i]
-			if clay.UI(clay.ID("account-row", u32(i)))(
+			if clay.UI()(
 			{
 				layout = {
-					sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(scaled(88))},
-					childGap = spacing(16),
+					sizing = {width = clay.SizingGrow({})},
+					childGap = spacing(12),
 					childAlignment = {y = .Center},
-					padding = clay.PaddingAll(spacing(12)),
+					padding = padding(12, 4, 4, 12),
 				},
-				backgroundColor = account_menu_selected == i ? COLOR_HOVER : COLOR_SURFACE,
-				cornerRadius = clay.CornerRadiusAll(scaled(10)),
 			},
 			) {
 				if clay.UI()(
 				{
 					layout = {
-						sizing = {
-							width = clay.SizingFixed(scaled(64)),
-							height = clay.SizingFixed(scaled(64)),
-						},
-						childAlignment = {x = .Center, y = .Center},
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(4),
 					},
-					backgroundColor = avatar != nil ? clay.Color{} : COLOR_BACKGROUND,
-					image = {imageData = rawptr(avatar)},
-					cornerRadius = clay.CornerRadiusAll(scaled(32)),
 				},
 				) {
-					if avatar == nil {
-						label(account_initial_name(token.name), .Small)
+					label("Accounts", .Heading)
+					label("Choose a YouTube account", .Caption, COLOR_MUTED)
+				}
+				modal_close_button(clay.ID("account-close"))
+			}
+			for token, i in auth_accounts {
+				selected := i == auth_active
+				avatar := account_avatars[i]
+				if clay.UI(clay.ID("account-row", u32(i)))(
+				{
+					layout = {
+						sizing = {
+							width = clay.SizingGrow({}),
+							height = clay.SizingFixed(scaled(88)),
+						},
+						childGap = spacing(16),
+						childAlignment = {y = .Center},
+						padding = clay.PaddingAll(spacing(12)),
+					},
+					backgroundColor = ((!touch_mode && account_menu_selected == i) || pointer_hovered(clay.ID("account-row", u32(i)))) ? COLOR_HOVER : COLOR_SURFACE,
+					cornerRadius = clay.CornerRadiusAll(scaled(10)),
+				},
+				) {
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {
+								width = clay.SizingFixed(scaled(64)),
+								height = clay.SizingFixed(scaled(64)),
+							},
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = avatar != nil ? clay.Color{} : COLOR_BACKGROUND,
+						image = {imageData = rawptr(avatar)},
+						cornerRadius = clay.CornerRadiusAll(scaled(32)),
+					},
+					) {
+						if avatar == nil {
+							label(account_initial_name(token.name), .Small)
+						}
+					}
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {
+								width = clay.SizingGrow({}),
+								height = clay.SizingFixed(scaled(64)),
+							},
+							childAlignment = {y = .Center},
+						},
+						clip = {horizontal = true, vertical = true},
+					},
+					) {label(token.name == "" ? "YouTube" : token.name, .Body)}
+					if selected {
+						if clay.UI()(
+						{
+							layout = {padding = padding(12, 12, 6, 6)},
+							backgroundColor = COLOR_CONTROL,
+							cornerRadius = clay.CornerRadiusAll(scaled(8)),
+						},
+						) {label("Active", .Caption, COLOR_MUTED)}
 					}
 				}
-				if clay.UI()(
+			}
+			if clay.UI()(
+			{
+				layout = {sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(1)}},
+				backgroundColor = COLOR_HOVER,
+			},
+			) {}
+			if len(auth_accounts) < MAX_ACCOUNTS {
+				if clay.UI(clay.ID("add-account"))(
 				{
 					layout = {
 						sizing = {
@@ -495,53 +566,25 @@ account_menu_layout :: proc() {
 							height = clay.SizingFixed(scaled(64)),
 						},
 						childAlignment = {y = .Center},
+						padding = padding(16, 16, 8, 8),
 					},
-					clip = {horizontal = true, vertical = true},
+					backgroundColor = ((!touch_mode && account_menu_selected == len(auth_accounts)) || pointer_hovered(clay.ID("add-account"))) ? COLOR_HOVER : COLOR_SURFACE,
+					cornerRadius = clay.CornerRadiusAll(scaled(10)),
 				},
-				) {label(token.name == "" ? "YouTube" : token.name, .Body)}
-				if selected {
-					if clay.UI()(
-					{
-						layout = {padding = padding(12, 12, 6, 6)},
-						backgroundColor = COLOR_BACKGROUND,
-						cornerRadius = clay.CornerRadiusAll(scaled(8)),
-					},
-					) {label("Active", .Caption, COLOR_MUTED)}
-				}
+				) {label("Add account", .Small)}
 			}
-		}
-		if clay.UI()(
-		{
-			layout = {
-				sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(scaled(1))},
-			},
-			backgroundColor = COLOR_TRACK,
-		},
-		) {}
-		if len(auth_accounts) < MAX_ACCOUNTS {
-			if clay.UI(clay.ID("add-account"))(
+			if clay.UI(clay.ID("sign-out"))(
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(scaled(64))},
 					childAlignment = {y = .Center},
 					padding = padding(16, 16, 8, 8),
 				},
-				backgroundColor = account_menu_selected == len(auth_accounts) ? COLOR_HOVER : COLOR_SURFACE,
+				backgroundColor = ((!touch_mode && account_menu_selected == len(auth_accounts) + int(len(auth_accounts) < MAX_ACCOUNTS)) || pointer_hovered(clay.ID("sign-out"))) ? COLOR_HOVER : COLOR_SURFACE,
 				cornerRadius = clay.CornerRadiusAll(scaled(10)),
 			},
-			) {label("Add account", .Small)}
+			) {label("Sign out", .Small, COLOR_MUTED)}
 		}
-		if clay.UI(clay.ID("sign-out"))(
-		{
-			layout = {
-				sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(scaled(64))},
-				childAlignment = {y = .Center},
-				padding = padding(16, 16, 8, 8),
-			},
-			backgroundColor = account_menu_selected == len(auth_accounts) + int(len(auth_accounts) < MAX_ACCOUNTS) ? COLOR_HOVER : COLOR_SURFACE,
-			cornerRadius = clay.CornerRadiusAll(scaled(10)),
-		},
-		) {label("Sign out", .Small, COLOR_MUTED)}
 	}
 }
 

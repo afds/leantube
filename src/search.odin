@@ -99,6 +99,7 @@ close_search :: proc() {
 
 edit_search :: proc(window: ^sdl.Window) {
 	if search_editing {return}
+	close_channel_sort()
 	rail_focus, channel_focus = false, false
 	search_chip_focus = -1
 	strings.write_string(&search_text, catalog.query)
@@ -368,17 +369,20 @@ search_controls_pointer :: proc(renderer: ^sdl.Renderer, point: clay.Vector2, ac
 			return
 		}
 	}
-	if clay.PointerOver(clay.ID("search")) {
+	if pointer_hit(clay.ID("search")) &&
+	   !press_over(clay.ID("search-clear")) &&
+	   !press_over(clay.ID("search-submit")) {
 		search_chip_focus = -1
 		search_pointer(point[0], sdl.GetModState() & sdl.KMOD_SHIFT != {})
-	} else if !clay.PointerOver(clay.ID("search-wrap")) {
+	} else if pointer_outside(clay.ID("search-wrap")) {
 		finish_search_input(sdl.GetRenderWindow(renderer))
 	}
 }
 
 search_layout :: proc() {
 	modal_scrim()
-	bar_width := min(scaled(940), view_width - scaled(64))
+	portrait := mobile_portrait()
+	bar_width := min(scaled(940), safe_width() - scaled(portrait ? 24 : 64))
 	border_w := max(u16(1), spacing(2))
 	pill_border :=
 		search_chip_focus < 0 ? clay.Color{74, 74, 74, 255} : clay.Color{50, 50, 50, 255}
@@ -399,7 +403,10 @@ search_layout :: proc() {
 				element = top_anchored ? .CenterTop : .CenterCenter,
 				parent = top_anchored ? .CenterTop : .CenterCenter,
 			},
-			offset = {0, top_anchored ? scaled(48) : 0},
+			offset = {
+				0,
+				top_anchored ? (portrait ? safe_top + scaled(12) : max(scaled(48), safe_top + scaled(16))) : 0,
+			},
 			zIndex = 11,
 		},
 	},
@@ -416,8 +423,8 @@ search_layout :: proc() {
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({})},
-					padding = padding(32, 18, 16, 16),
-					childGap = spacing(18),
+					padding = portrait ? padding(20, 12, 12, 12) : padding(32, 18, 16, 16),
+					childGap = spacing(portrait ? 12 : 18),
 					childAlignment = {y = .Center},
 				},
 				backgroundColor = COLOR_SURFACE,
@@ -442,13 +449,13 @@ search_layout :: proc() {
 					{
 						layout = {
 							sizing = {
-								width = clay.SizingFixed(scaled(54)),
-								height = clay.SizingFixed(scaled(54)),
+								width = clay.SizingFixed(scaled(mobile_device ? 64 : 54)),
+								height = clay.SizingFixed(scaled(mobile_device ? 64 : 54)),
 							},
 							childAlignment = {x = .Center, y = .Center},
 						},
-						backgroundColor = clear_hovered ? COLOR_TRACK : clay.Color{46, 46, 46, 255},
-						cornerRadius = clay.CornerRadiusAll(scaled(27)),
+						backgroundColor = clear_hovered ? COLOR_TRACK : COLOR_HOVER,
+						cornerRadius = clay.CornerRadiusAll(scaled(mobile_device ? 32 : 27)),
 					},
 					) {
 						icon(.Close, 24)
@@ -460,12 +467,12 @@ search_layout :: proc() {
 				if clay.UI(clay.ID("search-submit"))(
 				{
 					layout = {
-						sizing = {height = clay.SizingFixed(scaled(54))},
-						padding = padding(26, 26, 0, 0),
+						sizing = {height = clay.SizingFixed(scaled(mobile_device ? 64 : 54))},
+						padding = portrait ? padding(18, 18, 0, 0) : padding(26, 26, 0, 0),
 						childAlignment = {x = .Center, y = .Center},
 					},
 					backgroundColor = submit_bg,
-					cornerRadius = clay.CornerRadiusAll(scaled(27)),
+					cornerRadius = clay.CornerRadiusAll(scaled(mobile_device ? 32 : 27)),
 				},
 				) {
 					label("Search", .Small, has_query ? COLOR_BACKGROUND : COLOR_MUTED)

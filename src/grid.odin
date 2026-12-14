@@ -97,32 +97,38 @@ rows_build :: proc(metrics: Grid_Metrics) {
 
 // What a card draws below the cover. Row heights and the card itself share it.
 Card_Shape :: struct {
-	lines:      int,
-	channel:    bool,
-	meta:       bool,
-	is_channel: bool,
+	lines:        int,
+	channel:      bool,
+	channel_line: bool,
+	meta:         bool,
+	is_channel:   bool,
 }
 
 card_shape :: proc(video: model.Video) -> Card_Shape {
 	is_channel := model.video_is_channel(video)
+	has_channel := !is_channel && model.video_channel_id(video) != ""
 	shape := Card_Shape {
-		lines      = 1,
-		channel    = !is_channel && model.video_channel_id(video) != "",
-		is_channel = is_channel,
+		lines        = 1,
+		channel      = has_channel,
+		channel_line = has_channel || (!is_channel && video.channel != ""),
+		is_channel   = is_channel,
 	}
 	if video.cover_index < len(card_labels) {
 		label := card_labels[video.cover_index]
 		shape.lines = max(1, label.title_lines)
+		shape.channel_line = has_channel || (!is_channel && label.channel != "")
 		shape.meta = label.meta != ""
 	}
 	return shape
 }
 
 grid_rows_ready :: proc(metrics: Grid_Metrics) -> bool {
+	leading_ok := len(row_offsets) == 0 || math.abs(row_offsets[0] - metrics.leading) < 0.5
 	return(
 		row_revision == catalog_revision &&
 		row_columns == grid_columns &&
 		row_scale == ui_scale &&
+		leading_ok &&
 		math.abs(row_width - metrics.card_width) < 0.5 \
 	)
 }
@@ -179,40 +185,52 @@ grid_layout :: proc() {
 	metrics := grid_metrics()
 	grid_labels(metrics)
 	if !grid_rows_ready(metrics) {rows_build(metrics)}
+	portrait := mobile_portrait()
+	left_m, right_m := grid_content_margins()
+	content_pad := clay.Padding {
+		left  = (portrait ? u16(safe_left) : 0) + spacing(left_m),
+		right = u16(safe_right) + spacing(right_m),
+	}
 	if clay.UI(clay.ID("grid-root"))(
 	{
 		layout = {
 			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
-			layoutDirection = .LeftToRight,
+			layoutDirection = portrait ? .TopToBottom : .LeftToRight,
 		},
 	},
 	) {
-		navigation_layout()
+		if portrait {
+			if catalog.channel.title == "" {mobile_top_bar()}
+		} else {
+			navigation_layout()
+		}
 		if clay.UI(clay.ID("library-content"))(
 		{
 			layout = {
 				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 				layoutDirection = .TopToBottom,
-				padding = padding(32, 48, 0, 0),
-				childGap = spacing(16),
+				padding = content_pad,
+				childGap = catalog.channel.title != "" ? 0 : spacing(16),
 			},
 		},
 		) {
 			channel_layout()
 			if search_loading && len(catalog.videos) == 0 {centered_spinner()}
+			rows := len(row_heights)
+			scroll_top := rows > 0 ? u16(math.round(metrics.leading)) : 0
 			if clay.UI(clay.ID("library-scroll"))(
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 					layoutDirection = .TopToBottom,
+					padding = {0, 0, scroll_top, 0},
 					childGap = u16(metrics.gap),
 				},
 				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
 			},
 			) {
-				rows := len(row_heights)
 				first, last := visible_rows()
-				list_spacer(row_offsets[first] - metrics.gap)
+				if first > 0 {list_spacer(row_offsets[first] - metrics.leading - metrics.gap)}
 				for row in first ..< last {
 					if clay.UI()(
 					{
@@ -239,8 +257,11 @@ grid_layout :: proc() {
 					// The trailing gap is already part of row_offsets[rows].
 					list_spacer(row_offsets[rows] - row_offsets[last])
 				}
+				if !portrait && safe_bottom > 0 {list_spacer(safe_bottom)}
 			}
 		}
+		if portrait {mobile_bottom_bar()}
+		if channel_sort_open {channel_sort_menu_layout()}
 		if search_editing {search_layout()}
 		if account_menu {account_menu_layout()}
 		if settings_open {settings_layout()}
@@ -381,27 +402,31 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				},
 			},
 			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Words)}
-			if clay.UI(clay.ID("card-channel", u32(index)))(
-			{
-				layout = {
-					sizing = {
-						width = clay.SizingGrow({}),
-						height = clay.SizingFixed(shape.channel ? metrics.channel : metrics.meta),
+			if shape.channel_line {
+				if clay.UI(clay.ID("card-channel", u32(index)))(
+				{
+					layout = {
+						sizing = {
+							width = clay.SizingGrow({}),
+							height = clay.SizingFixed(
+								shape.channel ? metrics.channel : metrics.meta,
+							),
+						},
+						childGap = spacing(8),
+						childAlignment = {y = .Center},
 					},
-					childGap = spacing(8),
-					childAlignment = {y = .Center},
 				},
-			},
-			) {
-				if shape.channel {
-					avatar_button(
-						clay.ID("card-avatar", u32(index)),
-						card_avatars[video.cover_index],
-						CARD_AVATAR_SIZE,
-						4,
-					)
+				) {
+					if shape.channel {
+						avatar_button(
+							clay.ID("card-avatar", u32(index)),
+							card_avatars[video.cover_index],
+							CARD_AVATAR_SIZE,
+							4,
+						)
+					}
+					label(channel, .Caption, muted)
 				}
-				label(channel, .Caption, muted)
 			}
 			if shape.meta {
 				if clay.UI(clay.ID("card-meta", u32(index)))(

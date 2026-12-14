@@ -118,6 +118,45 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	close_card_menu()
 
+	tap :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+		send_finger(renderer, .FINGER_DOWN, x, y)
+		send_finger(renderer, .FINGER_UP, x, y)
+	}
+	drag :: proc(renderer: ^sdl.Renderer, x1, y1, x2, y2: f32) {
+		send_finger(renderer, .FINGER_DOWN, x1, y1)
+		send_finger(renderer, .FINGER_MOTION, x2, y2)
+		send_finger(renderer, .FINGER_UP, x2, y2)
+	}
+	box_center :: proc(id: clay.ElementId) -> (f32, f32) {
+		b := clay.GetElementData(id).boundingBox
+		return b.x + b.width / 2, b.y + b.height / 2
+	}
+
+	// Non-scrollable controls: drag-off, slop-and-return, and multi-touch must cancel tap.
+	sx, sy := box_center(clay.ID("navigation-item", u32(Navigation.Settings)))
+	hx, hy := box_center(clay.ID("navigation-item", u32(Navigation.Home)))
+	saved_rail := rail_active
+	drag(renderer, hx, hy, sx, sy)
+	assert(!settings_open && rail_active == saved_rail, "drag onto another button must cancel")
+	send_finger(renderer, .FINGER_DOWN, sx, sy)
+	send_finger(renderer, .FINGER_MOTION, sx + scaled(40), sy)
+	send_finger(renderer, .FINGER_MOTION, sx, sy)
+	send_finger(renderer, .FINGER_UP, sx, sy)
+	assert(!settings_open, "leaving touch slop and returning must cancel tap")
+	send_finger(renderer, .FINGER_DOWN, sx, sy, 1)
+	send_finger(renderer, .FINGER_DOWN, hx, hy, 2)
+	send_finger(renderer, .FINGER_UP, sx, sy, 1)
+	assert(!settings_open, "second finger down must cancel single tap")
+	// Clean tap opens Settings; drag out does not dismiss; close button dismisses.
+	tap(renderer, sx, sy)
+	assert(settings_open && render(renderer))
+	menu_box := clay.GetElementData(clay.ID("settings-menu")).boundingBox
+	drag(renderer, menu_box.x + scaled(20), menu_box.y + scaled(20), scaled(4), scaled(4))
+	assert(settings_open, "dragging out of modal must not dismiss it")
+	close_x, close_y := box_center(clay.ID("settings-close"))
+	tap(renderer, close_x, close_y)
+	assert(!settings_open && render(renderer))
+
 	// Cancel aborts cleanly; clean tap opens playback.
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
 	send_finger(renderer, .FINGER_CANCELED, cx, cy)
@@ -138,6 +177,12 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
 	assert(player_controls_visible() && !paused, "first tap in player must reveal controls only")
 	assert(render(renderer))
+	// Dragging off a player button or past slop on video area must not pause.
+	ptx, pty := box_center(clay.ID("player-toggle"))
+	drag(renderer, ptx, pty, view_width / 2, view_height / 2)
+	drag(renderer, view_width / 2, view_height / 2, view_width / 2 + scaled(60), view_height / 2)
+	assert(!paused, "player drag-off and drag-slop must cancel pause toggle")
+
 	send_finger(renderer, .FINGER_DOWN, view_width / 2, view_height / 2)
 	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
 	assert(paused, "tapping empty video area with controls visible must toggle pause")

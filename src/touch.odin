@@ -6,8 +6,8 @@ import "core:c"
 import "core:math"
 import sdl "vendor:sdl3"
 
-// Exact AOSP OverScroller.SplineOverScroller constants (ViewConfiguration defaults).
-TOUCH_DRAG_SLOP :: f32(12)
+// Exact AOSP ViewConfiguration and OverScroller.SplineOverScroller constants.
+TOUCH_SLOP_DP :: f32(8)
 TOUCH_FLING_MIN_VELOCITY :: f32(80)
 TOUCH_FLING_MAX_VELOCITY :: f32(8000)
 TOUCH_SCROLL_FRICTION :: f32(0.015)
@@ -40,6 +40,7 @@ touch: struct {
 	finger_id:         sdl.FingerID,
 	start_pos:         clay.Vector2,
 	last_pos:          clay.Vector2,
+	slop_sq:           f32,
 	started_ms:        u64,
 	dragging:          bool,
 	scrubbing:         bool,
@@ -203,6 +204,12 @@ touch_card_under_pointer :: proc() -> (index: int, ok: bool) {
 	return 0, false
 }
 
+@(private = "file")
+touch_slop :: proc(renderer: ^sdl.Renderer) -> f32 {
+	// AOSP ViewConfiguration.getScaledTouchSlop(): 8dp at display density.
+	return max(scaled(TOUCH_SLOP_DP), TOUCH_SLOP_DP * (touch_ppi(renderer) / 160))
+}
+
 stop_touch :: proc() {
 	if !touch.active && !touch.inertia_active && !seek_preview.active {return}
 	touch = {}
@@ -213,7 +220,9 @@ stop_touch :: proc() {
 touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	if tf.touchID == sdl.MOUSE_TOUCHID {return}
 	if touch.active {
+		// Second pointer down cancels single-tap and long-press (AOSP GestureDetector / Compose).
 		touch.hold_armed = false
+		touch.tap_suppressed = true
 		return
 	}
 	touch_mode = true
@@ -232,6 +241,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 		return
 	}
 	now := sdl.GetTicks()
+	slop := touch_slop(renderer)
 	clay.SetPointerState(point, true)
 	touch = {
 		active         = true,
@@ -239,6 +249,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 		finger_id      = tf.fingerID,
 		start_pos      = point,
 		last_pos       = point,
+		slop_sq        = slop * slop,
 		started_ms     = now,
 		tap_suppressed = was_coasting,
 		scroll_id      = touch_scroll_target(),
@@ -248,7 +259,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	   !player_menu_open() &&
 	   player_controls_visible() &&
 	   duration_ms > 0 &&
-	   timeline_pointer_hovered() {
+	   timeline_pointer_hit() {
 		if target, valid := timeline_point_target(point[0]); valid {
 			touch.scrubbing = true
 			seek_preview = {target, true}
@@ -264,6 +275,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 			touch.hold_page = page
 		}
 	}
+	dirty = true
 }
 
 touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
@@ -278,10 +290,10 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 		dirty = true
 		return
 	}
-	if touch.long_pressed {return}
+	if touch.long_pressed || (touch.tap_suppressed && touch.scroll_id == {}) {return}
 	if !touch.dragging {
-		if math.hypot(point[0] - touch.start_pos[0], point[1] - touch.start_pos[1]) >
-		   scaled(TOUCH_DRAG_SLOP) {
+		dx, dy := point[0] - touch.start_pos[0], point[1] - touch.start_pos[1]
+		if dx * dx + dy * dy > touch.slop_sq {
 			touch.hold_armed = false
 			if touch.scroll_id != {} {
 				touch.dragging = true
@@ -292,7 +304,17 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 				touch_record_sample(point[1], ns)
 				dirty = true
 				return
+			} else if !touch.tap_suppressed {
+				// Matches AOSP GestureDetector (mAlwaysInTapRegion = false) and View.onTouchEvent:
+				// once a finger leaves touch slop, the tap is permanently canceled for this gesture.
+				touch.tap_suppressed = true
+				clay.SetPointerState({-1, -1}, false)
+				dirty = true
 			}
+		} else if !touch.tap_suppressed {
+			// Keep pointer position live within slop so sliding off a button un-presses it immediately.
+			clay.SetPointerState(point, true)
+			dirty = true
 		}
 	}
 	if touch.dragging {
@@ -308,7 +330,10 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 
 touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bool) {
 	if !touch.active || tf.touchID != touch.touch_id || tf.fingerID != touch.finger_id {return}
-	defer clay.SetPointerState({-1, -1}, false)
+	defer {
+		clear_pointer_press()
+		clay.SetPointerState({-1, -1}, false)
+	}
 	prev := touch
 	scrub_target := seek_preview.target_ms
 	velocity_y :=
@@ -342,14 +367,23 @@ touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bo
 	}
 	win_x, win_y, point, ok := touch_coords(renderer, tf.x, tf.y)
 	if !ok {return}
+	// Cancel if finger lifted outside touch slop (even without an intermediate motion event).
+	dx, dy := point[0] - prev.start_pos[0], point[1] - prev.start_pos[1]
+	if dx * dx + dy * dy > prev.slop_sq {
+		dirty = true
+		return
+	}
+	// Lock tap activation to the element pressed on finger down (AOSP View / Compose).
+	pointer_press = prev.start_pos
 	if !browsing && !player_menu_open() {
 		if !player_controls_visible() {
 			show_player_controls()
 		} else {
 			clay.SetPointerState(point, false)
-			if player_control_hovered() {
-				controls_pointer(renderer, win_x, win_y, true, true, immediate_card = true)
-			} else {
+			hit, touched := player_control_touch_state()
+			if hit {
+				controls_pointer(renderer, win_x, win_y, false, true, immediate_card = true)
+			} else if !touched {
 				_ = player_pause(!paused)
 				show_player_controls()
 			}
@@ -357,7 +391,7 @@ touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bo
 		dirty = true
 		return
 	}
-	controls_pointer(renderer, win_x, win_y, true, true, immediate_card = true)
+	controls_pointer(renderer, win_x, win_y, false, true, immediate_card = true)
 	dirty = true
 }
 

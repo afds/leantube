@@ -53,7 +53,7 @@ pending_stream_switch: bool
 // Queued by keyboard input so key() does not require a renderer parameter.
 requested_quality_index := -1
 requested_audio_index := -1
-menu_dark := COLOR_BACKGROUND
+
 player_menu_count_buf: [24]u8
 
 player_menu_open :: proc() -> bool {return player_menu != .None}
@@ -334,7 +334,7 @@ player_menu_key :: proc(code: sdl.Keycode) {
 }
 
 player_menu_pointer :: proc(renderer: ^sdl.Renderer, activate: bool) {
-	if activate && pointer_press == nil && !clay.PointerOver(clay.ID("player-menu")) {
+	if activate && pointer_outside(clay.ID("player-menu")) {
 		close_player_menu()
 		return
 	}
@@ -375,24 +375,28 @@ player_menu_layout :: proc() {
 	panel_w: f32 = (player_menu == .Audio || player_menu == .Subtitles) ? 380 : 280
 	max_list_h := max(scaled(72), view_height - scaled(240))
 	active_idx := player_menu_active_index()
+	portrait := mobile_portrait()
+	max_w := safe_width() - scaled(portrait ? 48 : 96)
+	bottom_off := safe_bottom + scaled(portrait ? 168 : 108)
+	right_off := safe_right + scaled(portrait ? 24 : 48)
+	radius := scaled(20)
+	max_panel_h := view_height - safe_top - bottom_off - scaled(32)
 	if clay.UI(clay.ID("player-menu"))(
 	{
 		layout = {
 			sizing = {
-				width = clay.SizingFixed(scaled(panel_w)),
-				height = clay.SizingFit({max = view_height - scaled(160)}),
+				width = clay.SizingFixed(min(scaled(panel_w), max_w)),
+				height = clay.SizingFit({max = max_panel_h}),
 			},
-			layoutDirection = .TopToBottom,
-			padding = clay.PaddingAll(spacing(16)),
-			childGap = spacing(8),
+			padding = clay.PaddingAll(1),
 		},
 		userData = &POPUP_SHADOW,
-		backgroundColor = COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(20)),
+		backgroundColor = COLOR_BORDER,
+		cornerRadius = clay.CornerRadiusAll(radius),
 		floating = {
 			attachTo = .Root,
 			attachment = {element = .RightBottom, parent = .RightBottom},
-			offset = {-scaled(48), -scaled(108)},
+			offset = {-right_off, -bottom_off},
 			zIndex = 11,
 		},
 	},
@@ -400,82 +404,100 @@ player_menu_layout :: proc() {
 		if clay.UI()(
 		{
 			layout = {
-				sizing = {width = clay.SizingGrow({})},
-				padding = padding(12, 12, 4, 4),
-				childAlignment = {y = .Center},
-			},
-		},
-		) {
-			if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
-				label(PLAYER_MENU_TITLES[player_menu], .Caption, COLOR_MUTED)
-			}
-			counter := fmt.bprintf(
-				player_menu_count_buf[:],
-				"%d / %d",
-				player_menu_selected + 1,
-				count,
-			)
-			label(counter, .Caption, COLOR_MUTED)
-		}
-		if clay.UI(clay.ID("player-menu-scroll"))(
-		{
-			layout = {
 				sizing = {
 					width = clay.SizingGrow({}),
-					height = clay.SizingFit({max = max_list_h}),
+					height = clay.SizingFit({max = max_panel_h - 2}),
 				},
 				layoutDirection = .TopToBottom,
-				childGap = spacing(4),
+				padding = clay.PaddingAll(spacing(16)),
+				childGap = spacing(8),
 			},
-			clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+			backgroundColor = COLOR_SURFACE,
+			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
 		},
 		) {
-			for i in 0 ..< count {
-				option_label, badge := player_menu_row_info(player_menu, i)
-				focused := player_menu_selected == i
-				active := active_idx == i
-				hovered := pointer_hovered(clay.ID("player-menu-option", u32(i)))
-				text_color := focused ? COLOR_BACKGROUND : COLOR_TEXT
-				if clay.UI(clay.ID("player-menu-option", u32(i)))(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(scaled(52)),
-						},
-						padding = padding(16, 16, 0, 0),
-						childGap = spacing(10),
-						childAlignment = {y = .Center},
-					},
-					backgroundColor = focused ? COLOR_TEXT : hovered ? COLOR_HOVER : COLOR_SURFACE,
-					cornerRadius = clay.CornerRadiusAll(scaled(10)),
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingGrow({})},
+					padding = padding(12, 12, 4, 4),
+					childAlignment = {y = .Center},
 				},
-				) {
-					if clay.UI()(
+			},
+			) {
+				if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
+					label(PLAYER_MENU_TITLES[player_menu], .Caption, COLOR_MUTED)
+				}
+				if !touch_mode {
+					counter := fmt.bprintf(
+						player_menu_count_buf[:],
+						"%d / %d",
+						player_menu_selected + 1,
+						count,
+					)
+					label(counter, .Caption, COLOR_MUTED)
+				}
+			}
+			if clay.UI(clay.ID("player-menu-scroll"))(
+			{
+				layout = {
+					sizing = {
+						width = clay.SizingGrow({}),
+						height = clay.SizingFit({max = max_list_h}),
+					},
+					layoutDirection = .TopToBottom,
+					childGap = spacing(4),
+				},
+				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+			},
+			) {
+				for i in 0 ..< count {
+					option_label, badge := player_menu_row_info(player_menu, i)
+					focused := !touch_mode && player_menu_selected == i
+					active := active_idx == i
+					hovered := pointer_hovered(clay.ID("player-menu-option", u32(i)))
+					text_color := focused ? COLOR_BACKGROUND : COLOR_TEXT
+					if clay.UI(clay.ID("player-menu-option", u32(i)))(
 					{
-						layout = {sizing = {width = clay.SizingGrow({})}},
-						clip = {horizontal = true},
+						layout = {
+							sizing = {
+								width = clay.SizingGrow({}),
+								height = clay.SizingFixed(scaled(mobile_device ? 68 : 52)),
+							},
+							padding = padding(16, 16, 0, 0),
+							childGap = spacing(10),
+							childAlignment = {y = .Center},
+						},
+						backgroundColor = focused ? COLOR_TEXT : hovered ? COLOR_HOVER : COLOR_SURFACE,
+						cornerRadius = clay.CornerRadiusAll(scaled(10)),
 					},
 					) {
-						label(option_label, .Small, text_color)
-					}
-					if badge != "" {
-						badge_bg :=
-							focused ? clay.Color{0, 0, 0, 32} : clay.Color{255, 255, 255, 24}
-						badge_fg := focused ? COLOR_BACKGROUND : COLOR_MUTED
 						if clay.UI()(
 						{
-							layout = {
-								padding = padding(8, 8, 3, 3),
-								childAlignment = {x = .Center, y = .Center},
-							},
-							backgroundColor = badge_bg,
-							cornerRadius = clay.CornerRadiusAll(scaled(6)),
+							layout = {sizing = {width = clay.SizingGrow({})}},
+							clip = {horizontal = true},
 						},
-						) {label(badge, .Caption, badge_fg)}
-					}
-					if active {
-						icon(.Check, 22, focused ? &menu_dark : nil)
+						) {
+							label(option_label, .Small, text_color)
+						}
+						if badge != "" {
+							badge_bg :=
+								focused ? clay.Color{0, 0, 0, 32} : clay.Color{255, 255, 255, 24}
+							badge_fg := focused ? COLOR_BACKGROUND : COLOR_MUTED
+							if clay.UI()(
+							{
+								layout = {
+									padding = padding(8, 8, 3, 3),
+									childAlignment = {x = .Center, y = .Center},
+								},
+								backgroundColor = badge_bg,
+								cornerRadius = clay.CornerRadiusAll(scaled(6)),
+							},
+							) {label(badge, .Caption, badge_fg)}
+						}
+						if active {
+							icon(.Check, 22, focused ? &TINT_DARK : nil)
+						}
 					}
 				}
 			}
