@@ -202,7 +202,7 @@ run_android :: proc() {
 
 		wheel: f32
 		event: sdl.Event
-		idle_cap: i32 = (!browsing && player_controls_visible()) || resolving ? 100 : 250
+		idle_cap: i32 = browsing ? -1 : (player_controls_visible() || resolving ? 100 : 250)
 		wait_ms := next_event_timeout_ms(sdl.GetTicks(), idle_cap, hidden)
 		if sdl.WaitEventTimeout(&event, wait_ms) {
 			for {

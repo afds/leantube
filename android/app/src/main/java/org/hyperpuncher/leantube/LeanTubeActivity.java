@@ -169,6 +169,11 @@ public class LeanTubeActivity extends SDLActivity {
 				}
 				return super.onApplyWindowInsets(v, insets);
 			}
+
+			@Override
+			protected void enableSensor(int sensortype, boolean enabled) {
+				// LeanTube does not use accelerometer input; avoid 70Hz idle sensor wakeups.
+			}
 		};
 		// Place the translucent SDL3/Clay overlay directly above the hardware video SurfaceView.
 		surface.setZOrderMediaOverlay(true);
