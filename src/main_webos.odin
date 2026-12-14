@@ -12,6 +12,12 @@ import "core:sync"
 import "core:sys/posix"
 import sdl "vendor:sdl3"
 
+foreign import libc "system:c"
+@(private = "file")
+foreign libc {
+	mallopt :: proc(param: c.int, value: c.int) -> c.int ---
+}
+
 APP_ID :: #config(APP_ID, "org.hyperpuncher.leantube")
 APP_VERSION :: #config(APP_VERSION, "dev")
 APP_TEMP_PREFIX :: "/tmp/leantube"
@@ -56,7 +62,16 @@ reply :: proc "c" (_: rawptr, message: rawptr, _: rawptr) -> bool {
 	return true
 }
 
+// glibc <malloc.h> tuning parameters.
+M_TRIM_THRESHOLD :: c.int(-1)
+M_MMAP_THRESHOLD :: c.int(-3)
+M_ARENA_MAX :: c.int(-8)
+
 main :: proc() {
+	// Cap glibc per-thread arenas and mmap large decode buffers so freed surfaces return to the OS.
+	_ = mallopt(M_ARENA_MAX, 2)
+	_ = mallopt(M_MMAP_THRESHOLD, 128 * 1024)
+	_ = mallopt(M_TRIM_THRESHOLD, 128 * 1024)
 	_ = sdl.SetHint("SDL_WEBOS_LEGACY_SEAT", "1")
 	benchmark_reader_entry()
 	_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
