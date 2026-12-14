@@ -7,6 +7,7 @@ import yt "./youtube"
 import "core:c"
 import "core:fmt"
 import "core:math"
+import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -368,7 +369,35 @@ push_leantube_osd :: proc(
 	if min_until := sdl.GetTicks() + 1000; controls_until < min_until {
 		controls_until = min_until
 	}
-	ok := render(ov.renderer)
+	fast_bottom :=
+		ov.static_pushed &&
+		!static_dirty &&
+		!player_menu_open() &&
+		!ov.menu_pushed &&
+		!ov.toast_pushed &&
+		notice == "" &&
+		player_subtitle_index < 0 &&
+		!ov.sub_pushed
+	ok: bool
+	if fast_bottom {
+		// Only clear and rasterize the bottom controls + tooltip band (~10% of a 4K surface)
+		// so seek and hover animations stay within a 16ms CPU budget on ARM.
+		band_h := clamp(i32(math.ceil(scaled(320))), 0, ov.surface.h)
+		band_y := ov.surface.h - band_h
+		band_rect := sdl.Rect{0, band_y, ov.surface.w, band_h}
+		if sdl.MUSTLOCK(ov.surface) {_ = sdl.LockSurface(ov.surface)}
+		row_off := int(band_y) * int(ov.surface.pitch)
+		mem.zero(
+			rawptr(uintptr(ov.surface.pixels) + uintptr(row_off)),
+			int(band_h) * int(ov.surface.pitch),
+		)
+		if sdl.MUSTLOCK(ov.surface) {sdl.UnlockSurface(ov.surface)}
+		_ = sdl.SetRenderClipRect(ov.renderer, &band_rect)
+		ok = render(ov.renderer, clear_background = false)
+		_ = sdl.SetRenderClipRect(ov.renderer, nil)
+	} else {
+		ok = render(ov.renderer)
+	}
 	controls_until = saved_until
 	player_controls_dismissed = saved_dismissed
 	if !ok {return}
@@ -659,6 +688,7 @@ play_mpv_stream :: proc(
 	osd_static_dirty := false
 	last_channel_focus := false
 	last_osd_sec: i64 = -1
+	last_osd_push_ms: u64
 	next_avatar_sync_at: u64
 	hide_player_controls()
 
@@ -728,7 +758,13 @@ play_mpv_stream :: proc(
 		} else {
 			poll_network(ui_renderer)
 		}
-		wait_s := timeline_animating() ? 0.014 : 0.02
+		wait_s := 0.02
+		if state.osd_dirty {
+			wait_s = 0.0
+		} else if timeline_animating() {
+			since_push := sdl.GetTicks() - last_osd_push_ms
+			wait_s = since_push >= 16 ? 0.0 : f64(16 - since_push) / 1000.0
+		}
 		for ev := mpv_wait_event(mpv, wait_s);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
@@ -793,6 +829,7 @@ play_mpv_stream :: proc(
 				sdirty := osd_static_dirty
 				osd_static_dirty = false
 				push_leantube_osd(mpv, &ov, osd_visible, sdirty)
+				last_osd_push_ms = sdl.GetTicks()
 			}
 		}
 	}

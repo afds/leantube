@@ -339,7 +339,8 @@ play_mpv_embedded :: proc(
 		}
 
 		hidden = window_hidden(window)
-		if !hidden && (want_video || dirty || !loaded || scroll_animating()) {
+		if !hidden &&
+		   (want_video || dirty || !loaded || scroll_animating() || timeline_animating()) {
 			if loaded || want_video || state.started {
 				_ = sdl.FlushRenderer(renderer)
 				out_w, out_h: c.int
