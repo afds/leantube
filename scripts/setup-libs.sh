@@ -46,6 +46,12 @@ mkdir -p "$root/build/openssl/apps/include"
 (
 	cd "$root/build/openssl"
 	"$root/src/openssl/Configure" linux-armv4 shared no-tests no-apps no-docs no-module \
+		no-legacy no-cmp no-cms no-comp no-ct no-dtls no-http no-ocsp no-srp no-ts \
+		no-tls1 no-tls1_1 no-tls-deprecated-ec no-async \
+		no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-cmac no-des no-dsa no-ec2m \
+		no-gost no-idea no-md2 no-md4 no-mdc2 no-ml-dsa no-lms no-ocb no-psk \
+		no-rc2 no-rc4 no-rc5 no-rmd160 no-scrypt no-seed no-siphash no-slh-dsa no-siv \
+		no-sm2 no-sm3 no-sm4 no-whirlpool \
 		--cross-compile-prefix="$WEBOS_SDK/bin/arm-webos-linux-gnueabi-" \
 		--prefix=/usr --libdir=lib --openssldir=/etc/ssl \
 		-march=armv7-a -mfpu=neon -mfloat-abi=softfp
@@ -80,7 +86,15 @@ cmake -S "$root/src/curl" -B "$root/build/curl" -G Ninja \
 	-DCURL_ZLIB=ON -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
 	-DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_LIBIDN2=OFF -DUSE_NGHTTP2=OFF \
 	-DUSE_NGTCP2=ON -DUSE_NGHTTP3=ON \
-	-DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON \
+	-DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON \
+	-DCURL_DISABLE_GOPHER=ON -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON \
+	-DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON -DCURL_DISABLE_MQTT=ON \
+	-DCURL_DISABLE_POP3=ON -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMB=ON \
+	-DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON \
+	-DCURL_DISABLE_WEBSOCKETS=ON -DCURL_DISABLE_COOKIES=ON -DCURL_DISABLE_DOH=ON \
+	-DCURL_DISABLE_HSTS=ON -DCURL_DISABLE_ALTSVC=ON -DCURL_DISABLE_MIME=ON \
+	-DCURL_DISABLE_NETRC=ON -DCURL_DISABLE_PARSEDATE=ON -DCURL_DISABLE_PROGRESS_METER=ON \
+	-DCURL_DISABLE_HTTP_AUTH=ON -DCURL_DISABLE_NTLM=ON -DCURL_DISABLE_VERBOSE_STRINGS=ON \
 	-DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -DCURL_CA_PATH=none
 cmake --build "$root/build/curl" --parallel "$jobs"
 DESTDIR="$sysroot" cmake --install "$root/build/curl"
