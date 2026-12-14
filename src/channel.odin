@@ -70,6 +70,9 @@ avatar_button :: proc(
 
 channel_focus: bool
 channel_cursor: int
+channel_sort_open: bool
+channel_sort_cursor: int
+
 browse_params, browse_filter: string
 restore_selected: int = -1
 
@@ -151,27 +154,80 @@ browse_go_forward :: proc() -> bool {
 	return step_browse_history(&browse_forward, &browse_history)
 }
 
+@(private = "file")
+channel_bar_count :: proc() -> int {
+	return len(catalog.channel.tabs) + (len(catalog.channel.sorts) > 0 ? 1 : 0)
+}
+
+@(private = "file")
+channel_active_sort_index :: proc() -> int {
+	for sort, i in catalog.channel.sorts {
+		if sort.selected {return i}
+	}
+	return 0
+}
+
+open_channel_sort :: proc() {
+	if len(catalog.channel.sorts) == 0 {return}
+	channel_sort_open = true
+	channel_sort_cursor = channel_active_sort_index()
+	dirty = true
+}
+
+close_channel_sort :: proc() {
+	if !channel_sort_open {return}
+	channel_sort_open = false
+	dirty = true
+}
+
+activate_channel_sort :: proc(sort_index: int) {
+	if search_loading {return}
+	if sort_index < 0 || sort_index >= len(catalog.channel.sorts) {return}
+	channel_sort_open = false
+	option := catalog.channel.sorts[sort_index]
+	if option.selected && notice == "" {dirty = true; return}
+	for &sort, i in catalog.channel.sorts {sort.selected = i == sort_index}
+	start_browse(browse_id, browse_params, option.token, false)
+	channel_focus = !touch_mode
+	channel_cursor = len(catalog.channel.tabs)
+}
+
 activate_channel_option :: proc(index: int) {
 	if search_loading {return}
 	tabs := len(catalog.channel.tabs)
 	if index < 0 || index >= tabs + len(catalog.channel.sorts) {return}
 	if index < tabs {
+		channel_sort_open = false
 		option := catalog.channel.tabs[index]
 		if option.selected && notice == "" {return}
 		start_browse(browse_id, option.params, "", false)
+		channel_focus = !touch_mode
+		channel_cursor = index
 	} else {
-		sort_index := index - tabs
-		option := catalog.channel.sorts[sort_index]
-		if option.selected && notice == "" {return}
-		for &sort, i in catalog.channel.sorts {sort.selected = i == sort_index}
-		start_browse(browse_id, browse_params, option.token, false)
+		activate_channel_sort(index - tabs)
 	}
-	channel_focus = true
-	channel_cursor = index
 }
 
 channel_key :: proc(code: sdl.Keycode) -> bool {
-	count := len(catalog.channel.tabs) + len(catalog.channel.sorts)
+	if channel_sort_open {
+		sorts := len(catalog.channel.sorts)
+		if sorts == 0 {close_channel_sort(); return false}
+		switch code {
+		case sdl.K_UP:
+			channel_sort_cursor = max(0, channel_sort_cursor - 1)
+		case sdl.K_DOWN:
+			channel_sort_cursor = min(sorts - 1, channel_sort_cursor + 1)
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			activate_channel_sort(channel_sort_cursor)
+		case sdl.K_ESCAPE, sdl.K_AC_BACK, sdl.K_LEFT:
+			close_channel_sort()
+		case:
+			return true
+		}
+		dirty = true
+		return true
+	}
+	count := channel_bar_count()
 	if count == 0 {return false}
 	if !channel_focus {
 		if code != sdl.K_UP || selected >= grid_columns {return false}
@@ -191,7 +247,11 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 			channel_focus = false
 			library_focus_pending = true
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
-			activate_channel_option(channel_cursor)
+			if channel_cursor < len(catalog.channel.tabs) {
+				activate_channel_option(channel_cursor)
+			} else {
+				open_channel_sort()
+			}
 		case:
 			return false
 		}
@@ -201,43 +261,161 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 }
 
 channel_pointer :: proc(activate: bool) -> bool {
-	count := len(catalog.channel.tabs) + len(catalog.channel.sorts)
-	for i in 0 ..< count {
+	if channel_sort_open {
+		for _, i in catalog.channel.sorts {
+			if pointer_hit(clay.ID("channel-sort-option", u32(i))) {
+				channel_sort_cursor = i
+				if activate {activate_channel_sort(i)}
+				return true
+			}
+		}
+		if pointer_hit(clay.ID("channel-sort")) {
+			if activate {close_channel_sort()}
+			return true
+		}
+		if activate &&
+		   pointer_outside(clay.ID("channel-sort-menu")) &&
+		   pointer_outside(clay.ID("channel-sort")) {
+			close_channel_sort()
+		}
+		return true
+	}
+	// Never enable D-pad channel_focus on mouse hover; hover uses subtle neutral tint only.
+	for _, i in catalog.channel.tabs {
 		if !pointer_hit(clay.ID("channel-option", u32(i))) {continue}
-		channel_focus = true
-		rail_focus = false
-		channel_cursor = i
-		if activate {activate_channel_option(i)}
+		if activate {
+			rail_focus = false
+			channel_cursor = i
+			activate_channel_option(i)
+			channel_focus = false
+		}
+		return true
+	}
+	if len(catalog.channel.sorts) > 0 && pointer_hit(clay.ID("channel-sort")) {
+		if activate {
+			rail_focus = false
+			channel_cursor = len(catalog.channel.tabs)
+			channel_focus = false
+			open_channel_sort()
+		}
 		return true
 	}
 	return false
 }
 
-channel_option :: proc(option: model.Channel_Option, index: int) {
-	focused := channel_focus && channel_cursor == index
-	if clay.UI(clay.ID("channel-option", u32(index)))(
+@(private = "file")
+channel_tab_button :: proc(option: model.Channel_Option, index: int, compact: bool) {
+	id := clay.ID("channel-option", u32(index))
+	focused := !touch_mode && channel_focus && !channel_sort_open && channel_cursor == index
+	hovered := pointer_hovered(id)
+	height := scaled(compact ? 64 : 56)
+	ring := spacing(3)
+	text_color := option.selected || hovered || focused ? COLOR_TEXT : COLOR_MUTED
+	inner_bg := focused ? COLOR_HOVER : (hovered ? COLOR_SURFACE : clay.Color{})
+	if clay.UI(id)(
 	{
 		layout = {
-			sizing = {height = clay.SizingFixed(scaled(56))},
-			padding = padding(16, 16, 8, 8),
-			childAlignment = {x = .Center, y = .Center},
+			sizing = {height = clay.SizingFixed(height)},
+			layoutDirection = .TopToBottom,
+			childAlignment = {x = .Center},
+			childGap = spacing(6),
 		},
-		backgroundColor = focused ? COLOR_ACCENT : pointer_hovered(clay.ID("channel-option", u32(index))) ? COLOR_HOVER : option.selected ? COLOR_TRACK : COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(12)),
 	},
-	) {label(option.label, .Small)}
+	) {
+		// Outer ring gives D-pad focus the same neutral outline language as the navigation rail,
+		// while mouse hover stays an understated surface tint with zero shape jump.
+		if clay.UI()(
+		{
+			layout = {sizing = {height = clay.SizingGrow({})}, padding = clay.PaddingAll(ring)},
+			backgroundColor = focused ? COLOR_TEXT : clay.Color{},
+			cornerRadius = clay.CornerRadiusAll(scaled(10)),
+		},
+		) {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {height = clay.SizingGrow({})},
+					padding = padding(compact ? 12 : 16, compact ? 12 : 16, 0, 0),
+					childAlignment = {x = .Center, y = .Center},
+				},
+				backgroundColor = inner_bg,
+				cornerRadius = clay.CornerRadiusAll(max(0, scaled(10) - f32(ring))),
+			},
+			) {label(option.label, .Small, text_color)}
+		}
+		// Underline bar stays intact across default, hover, and focus (Android TV tabs spec).
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {
+					width = clay.SizingGrow({}),
+					height = clay.SizingFixed(max(2, scaled(3))),
+				},
+			},
+			backgroundColor = option.selected ? COLOR_TEXT : clay.Color{},
+			cornerRadius = clay.CornerRadiusAll(scaled(2)),
+		},
+		) {}
+	}
 }
 
-channel_layout :: proc() {
-	channel := catalog.channel
-	if channel.title == "" {return}
-	if clay.UI(clay.ID("channel-header"))(
+@(private = "file")
+channel_sort_button :: proc(compact: bool) {
+	if len(catalog.channel.sorts) == 0 {return}
+	id := clay.ID("channel-sort")
+	sort_idx := channel_active_sort_index()
+	active_label := catalog.channel.sorts[sort_idx].label
+	focused :=
+		!touch_mode &&
+		channel_focus &&
+		!channel_sort_open &&
+		channel_cursor == len(catalog.channel.tabs)
+	hovered := pointer_hovered(id)
+	ring := spacing(3)
+	height := scaled(compact ? 56 : 48) + 2 * f32(ring)
+	inner_bg := channel_sort_open || hovered || focused ? COLOR_HOVER : COLOR_SURFACE
+	if clay.UI(id)(
 	{
-		layout = {
-			sizing = {width = clay.SizingGrow({})},
-			layoutDirection = .TopToBottom,
-			padding = padding(0, 0, 32, 0),
-			childGap = spacing(20),
+		layout = {sizing = {height = clay.SizingFixed(height)}, padding = clay.PaddingAll(ring)},
+		backgroundColor = focused ? COLOR_TEXT : clay.Color{},
+		cornerRadius = clay.CornerRadiusAll(height / 2),
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {height = clay.SizingGrow({})},
+				padding = padding(14, 12, 0, 0),
+				childGap = spacing(8),
+				childAlignment = {x = .Center, y = .Center},
+			},
+			backgroundColor = inner_bg,
+			cornerRadius = clay.CornerRadiusAll(max(0, height / 2 - f32(ring))),
+		},
+		) {
+			icon(.Move_Vertical, 18, &TINT_MUTED)
+			label(active_label, .Small, COLOR_TEXT)
+			icon(.Chevron_Down, 18, &TINT_MUTED)
+		}
+	}
+}
+
+channel_sort_menu_layout :: proc() {
+	if !channel_sort_open || len(catalog.channel.sorts) == 0 {return}
+	active_idx := channel_active_sort_index()
+	radius := scaled(16)
+	if clay.UI(clay.ID("channel-sort-menu"))(
+	{
+		layout = {sizing = {width = clay.SizingFixed(scaled(240))}, padding = clay.PaddingAll(1)},
+		userData = &POPUP_SHADOW,
+		backgroundColor = COLOR_BORDER,
+		cornerRadius = clay.CornerRadiusAll(radius),
+		floating = {
+			attachTo = .ElementWithId,
+			parentId = clay.ID("channel-sort").id,
+			attachment = {element = .RightTop, parent = .RightBottom},
+			offset = {0, scaled(8)},
+			zIndex = 11,
 		},
 	},
 	) {
@@ -245,7 +423,79 @@ channel_layout :: proc() {
 		{
 			layout = {
 				sizing = {width = clay.SizingGrow({})},
-				childGap = spacing(24),
+				layoutDirection = .TopToBottom,
+				padding = clay.PaddingAll(spacing(8)),
+				childGap = spacing(4),
+			},
+			backgroundColor = COLOR_SURFACE,
+			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
+		},
+		) {
+			for sort, i in catalog.channel.sorts {
+				id := clay.ID("channel-sort-option", u32(i))
+				focused := !touch_mode && channel_sort_cursor == i
+				hovered := pointer_hovered(id)
+				selected := i == active_idx
+				bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
+				fg := focused ? COLOR_BACKGROUND : (selected ? COLOR_TEXT : COLOR_MUTED)
+				if clay.UI(id)(
+				{
+					layout = {
+						sizing = {
+							width = clay.SizingGrow({}),
+							height = clay.SizingFixed(scaled(mobile_device ? 68 : 52)),
+						},
+						padding = padding(14, 14, 0, 0),
+						childGap = spacing(10),
+						childAlignment = {y = .Center},
+					},
+					backgroundColor = bg,
+					cornerRadius = clay.CornerRadiusAll(scaled(10)),
+				},
+				) {
+					if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
+						label(sort.label, .Small, fg)
+					}
+					if selected {
+						icon(.Check, 20, focused ? &TINT_DARK : nil)
+					}
+				}
+			}
+		}
+	}
+}
+
+channel_layout :: proc() {
+	channel := catalog.channel
+	if channel.title == "" {channel_sort_open = false; return}
+	if len(channel.sorts) == 0 {channel_sort_open = false}
+	portrait := mobile_portrait()
+	compact_land := mobile_landscape()
+	header_pad: clay.Padding
+	if portrait {
+		header_pad = {spacing(8), spacing(8), u16(safe_top) + spacing(20), 0}
+	} else if compact_land {
+		header_pad = {spacing(4), 0, u16(safe_top) + spacing(18), 0}
+	} else {
+		header_pad = {0, 0, u16(safe_top) + spacing(28), 0}
+	}
+	compact := portrait || compact_land
+	if clay.UI(clay.ID("channel-header"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingGrow({})},
+			layoutDirection = .TopToBottom,
+			padding = header_pad,
+		},
+	},
+	) {
+		avatar_size := scaled(portrait ? 64 : (compact_land ? 52 : 80))
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({})},
+				padding = {bottom = spacing(compact_land ? 12 : 16)},
+				childGap = spacing(portrait ? 16 : (compact_land ? 14 : 20)),
 				childAlignment = {y = .Center},
 			},
 		},
@@ -254,13 +504,13 @@ channel_layout :: proc() {
 			{
 				layout = {
 					sizing = {
-						width = clay.SizingFixed(scaled(CHANNEL_AVATAR_SIZE)),
-						height = clay.SizingFixed(scaled(CHANNEL_AVATAR_SIZE)),
+						width = clay.SizingFixed(avatar_size),
+						height = clay.SizingFixed(avatar_size),
 					},
 				},
 				image = {imageData = rawptr(channel_avatar)},
 				backgroundColor = channel_avatar == nil ? COLOR_SURFACE : clay.Color{},
-				cornerRadius = clay.CornerRadiusAll(scaled(CHANNEL_AVATAR_SIZE / 2)),
+				cornerRadius = clay.CornerRadiusAll(avatar_size / 2),
 			},
 			) {}
 			if clay.UI()(
@@ -268,27 +518,38 @@ channel_layout :: proc() {
 				layout = {
 					sizing = {width = clay.SizingGrow({})},
 					layoutDirection = .TopToBottom,
-					childGap = spacing(8),
+					childGap = spacing(compact ? 4 : 6),
 				},
 				clip = {horizontal = true},
 			},
 			) {
-				label(channel.title, .Heading)
-				if channel.meta != "" {label(channel.meta, .Small, COLOR_MUTED)}
+				label(channel.title, compact ? .Body : .Heading)
+				if channel.meta != "" {
+					label(channel.meta, compact ? .Caption : .Small, COLOR_MUTED)
+				}
 			}
 		}
+		if len(channel.tabs) > 0 || len(channel.sorts) > 0 {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingGrow({})},
+					childGap = spacing(compact ? 8 : 12),
+					childAlignment = {y = .Center},
+				},
+			},
+			) {
+				for tab, i in channel.tabs {channel_tab_button(tab, i, compact)}
+				if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+				channel_sort_button(compact)
+			}
+		}
+		// Subtle bottom hairline separates channel chrome from the scrolling video grid.
 		if clay.UI()(
 		{
-			layout = {
-				sizing = {width = clay.SizingGrow({})},
-				childGap = spacing(12),
-				childAlignment = {y = .Center},
-			},
+			layout = {sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(1)}},
+			backgroundColor = COLOR_SURFACE,
 		},
-		) {
-			for tab, i in channel.tabs {channel_option(tab, i)}
-			if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
-			for sort, i in channel.sorts {channel_option(sort, len(channel.tabs) + i)}
-		}
+		) {}
 	}
 }

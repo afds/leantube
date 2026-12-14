@@ -27,6 +27,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 	}
 	if card_menu {card_menu_key(code); return}
 	if settings_open {settings_key(code); return}
+	if channel_sort_open {_ = channel_key(code); return}
 	if account_menu {
 		add := len(auth_accounts) < MAX_ACCOUNTS
 		last := len(auth_accounts) + int(add)

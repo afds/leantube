@@ -42,26 +42,33 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	grid := clay.GetElementData(clay.ID("library-scroll"))
 	assert(header.found && grid.found)
 	assert(header.boundingBox.y + header.boundingBox.height <= grid.boundingBox.y)
-	for i in 0 ..< 6 {
+	for i in 0 ..< 3 {
 		button := clay.GetElementData(clay.ID("channel-option", u32(i)))
 		assert(button.found && button.boundingBox.width > 0)
 		assert(
 			button.boundingBox.x + button.boundingBox.width <= view_width,
-			"channel controls must fit the display",
+			"channel tabs must fit the display",
 		)
 	}
+	sort_btn := clay.GetElementData(clay.ID("channel-sort"))
+	assert(
+		sort_btn.found &&
+		sort_btn.boundingBox.width > 0 &&
+		sort_btn.boundingBox.x + sort_btn.boundingBox.width <= view_width,
+		"channel sort pill must fit the display",
+	)
 	key(sdl.K_UP)
 	assert(channel_focus && !can_press_card(), "up from the first row must focus channel controls")
-	for _ in 0 ..< 5 {key(sdl.K_RIGHT)}
-	assert(channel_cursor == 5)
+	for _ in 0 ..< 3 {key(sdl.K_RIGHT)}
+	assert(channel_cursor == 3, "sort pill must be a single focus stop after tabs")
 	snapshot(renderer, surface, "channel-focused")
-	focused := clay.GetElementData(clay.ID("channel-option", 5)).boundingBox
+	focused := clay.GetElementData(clay.ID("channel-sort")).boundingBox
 	red, green, blue: u8
 	assert(
 		sdl.ReadSurfacePixel(
 			surface,
 			i32(focused.x + focused.width / 2),
-			i32(focused.y + scaled(8)),
+			i32(focused.y + 1),
 			&red,
 			&green,
 			&blue,
@@ -69,12 +76,26 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		),
 	)
 	assert(
-		red == u8(COLOR_ACCENT[0]) && green == u8(COLOR_ACCENT[1]) && blue == u8(COLOR_ACCENT[2]),
-		"remote focus must be visible on the active channel control",
+		red == u8(COLOR_TEXT[0]) && green == u8(COLOR_TEXT[1]) && blue == u8(COLOR_TEXT[2]),
+		"remote focus must use neutral inverted highlight on channel controls",
 	)
+	// Enter on sort pill opens the anchored 3-item sort popover; Back closes it.
+	key(sdl.K_RETURN)
+	assert(channel_sort_open && render(renderer))
+	pop := clay.GetElementData(clay.ID("channel-sort-menu"))
+	assert(pop.found && pop.boundingBox.x + pop.boundingBox.width <= view_width)
+	key(sdl.K_DOWN)
+	assert(channel_sort_cursor == 1)
+	key(sdl.K_AC_BACK)
+	assert(!channel_sort_open && channel_focus)
 	key(sdl.K_DOWN)
 	assert(
 		!channel_focus && selected == 0 && can_press_card(),
 		"down must return focus to the cards",
 	)
+	// Hovering a channel tab with a mouse must not trigger D-pad focus.
+	tab0 := clay.GetElementData(clay.ID("channel-option", 0)).boundingBox
+	controls_pointer(renderer, tab0.x + tab0.width / 2, tab0.y + tab0.height / 2, false, false)
+	assert(!channel_focus, "mouse hover on channel tab must not enable D-pad focus")
+	clay.SetPointerState({-1, -1}, false)
 }

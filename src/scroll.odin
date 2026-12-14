@@ -19,6 +19,7 @@ library_interactive :: proc() -> bool {
 		!card_menu &&
 		!settings_open &&
 		!account_menu &&
+		!channel_sort_open &&
 		!login_screen &&
 		!search_editing \
 	)

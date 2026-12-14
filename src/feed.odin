@@ -74,6 +74,7 @@ request_feed :: proc(request: Network_Request) {
 }
 
 start_browse :: proc(id: string, params: string = "", filter: string = "", remember: bool = true) {
+	channel_sort_open = false
 	default_subs_fallback = false
 	owned, owned_params, owned_filter :=
 		strings.clone(id), strings.clone(params), strings.clone(filter)
