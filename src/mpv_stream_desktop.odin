@@ -138,13 +138,10 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 		block = http.RANGE_AUDIO_BYTES
 	}
 	if target == "" {return MPV_ERROR_LOADING_FAILED}
-	handle := curl.easy_init()
-	if handle == nil {return MPV_ERROR_LOADING_FAILED}
 	s := new(MPV_Range_Stream)
 	s.sources = sources
 	s.label = label
 	s.reader = {
-		handle                 = handle,
 		url                    = strings.clone(target),
 		user_agent             = sources.ua != nil ? string(sources.ua) : "leantube",
 		block                  = block,
@@ -160,6 +157,10 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 		attempt_user           = s,
 		bytes                  = make([dynamic]u8, 0, block),
 		total                  = -1,
+	}
+	if !http.range_open_handle(&s.reader) {
+		mpv_stream_close(s)
+		return MPV_ERROR_LOADING_FAILED
 	}
 	// Fetch a small initial range so size_fn reports total length without delaying resumes.
 	if !http.range_fetch(&s.reader, 0, http.RANGE_INITIAL_BYTES) {

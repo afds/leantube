@@ -32,7 +32,7 @@ CA_CACHE_TIMEOUT_S :: c.long(86400)
 curl_global_mutex: sync.Mutex
 @(private = "file")
 curl_global_refs: int
-@(private = "file")
+@(private = "package")
 curl_share: ^curl.CURLSH
 @(private = "file")
 curl_share_locks: [len(curl.lock_data)]sync.Mutex
@@ -55,7 +55,7 @@ curl_share_unlock :: proc "c" (_: ^curl.CURL, data: curl.lock_data, _: rawptr) {
 	sync.mutex_unlock(&curl_share_locks[curl_share_lock_slot(data)])
 }
 
-@(private = "file")
+@(private = "package")
 retain_curl_global :: proc() -> curl.code {
 	sync.guard(&curl_global_mutex)
 	if curl_global_refs == 0 {
@@ -73,7 +73,7 @@ retain_curl_global :: proc() -> curl.code {
 	return .E_OK
 }
 
-@(private = "file")
+@(private = "package")
 release_curl_global :: proc() {
 	sync.guard(&curl_global_mutex)
 	if curl_global_refs == 0 {return}

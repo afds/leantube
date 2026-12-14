@@ -1,5 +1,6 @@
 package playback
 
+import "../http"
 import "base:runtime"
 import "core:c"
 import queue "core:container/queue"
@@ -7,7 +8,6 @@ import "core:strings"
 import "core:sync"
 import "core:thread"
 import "core:time"
-import curl "vendor:curl"
 
 STARTUP_SECONDS :: 1.5
 REBUFFER_SECONDS :: 3.0
@@ -138,19 +138,24 @@ read_track :: proc(worker: ^thread.Thread) {
 	format := avformat_alloc_context()
 	if format == nil {sync.atomic_store(&s.failure, ERROR_MEMORY); return}
 	io: ^AVIOContext
+	block := t.media_type == 0 ? BLOCK_BYTES : AUDIO_BLOCK_BYTES
 	h := Http {
 		cancel = {state = s, opening = true},
-		handle = curl.easy_init(),
 		url = strings.clone(t.url),
 		mode = t.options.mode,
 		receive_buffer_request = t.options.receive_buffer_bytes,
 		trace = t.options.trace,
 		label = t.media_type == 0 ? "video" : "audio",
 		begun = begun,
-		block = t.media_type == 0 ? BLOCK_BYTES : AUDIO_BLOCK_BYTES,
+		block = block,
+		bytes = make([dynamic]u8, 0, block),
 		total = -1,
 	}
 	defer http_close(&h)
+	if h.mode != "ffmpeg" && !http.range_open_handle(&h.reader) {
+		sync.atomic_store(&s.failure, ERROR_MEMORY)
+		return
+	}
 	format.interrupt_callback = {interrupt, &h.cancel}
 	options: ^AVDictionary
 	result := c.int(0)

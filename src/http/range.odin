@@ -51,6 +51,7 @@ Range_Reader :: struct {
 	protocol, transfers, connections, retries:     c.long,
 	redirect_status:                               c.long,
 	// Internal curl configuration and RFC-9110 redirect cache state.
+	owns_global:                                   bool,
 	configured:                                    bool,
 	configured_version:                            c.long,
 	active_is_resolved:                            bool,
@@ -251,6 +252,7 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	curl.easy_setopt(r.handle, .REDIR_PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(r.handle, .SSL_VERIFYPEER, c.long(1)) or_return
 	curl.easy_setopt(r.handle, .SSL_VERIFYHOST, c.long(2)) or_return
+	if r.owns_global && curl_share != nil {_ = curl.easy_setopt(r.handle, .SHARE, curl_share)}
 	_ = curl.easy_setopt(r.handle, .CA_CACHE_TIMEOUT, CA_CACHE_TIMEOUT_S)
 	if r.ca_file != "" {
 		ca := strings.clone_to_cstring(r.ca_file)
@@ -455,8 +457,19 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 	}
 }
 
+// Open a libcurl handle backed by the shared DNS and TLS session cache.
+range_open_handle :: proc(r: ^Range_Reader) -> bool {
+	if retain_curl_global() != .E_OK {return false}
+	handle := curl.easy_init()
+	if handle == nil {release_curl_global(); return false}
+	r.handle = handle
+	r.owns_global = true
+	return true
+}
+
 range_close :: proc(r: ^Range_Reader) {
 	if r.handle != nil {curl.easy_cleanup(r.handle); r.handle = nil}
+	if r.owns_global {release_curl_global()}
 	delete(r.url)
 	delete(r.resolved_url)
 	delete(r.bytes)
