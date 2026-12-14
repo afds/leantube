@@ -200,26 +200,32 @@ decoder_open :: proc(
 decoder_feed :: proc(api: ^Starfish, t: ^reader.Track, limit: f64) -> bool {
 	sync.mutex_lock(&t.mutex)
 	defer sync.mutex_unlock(&t.mutex)
+	fed := false
+	body_buf: [128]u8
+	reply: [256]u8
 	for reader.current_packet(t) && queue.front(&t.packets).pts <= limit {
 		p := queue.front(&t.packets)
-		body := fmt.caprintf(
+		formatted := fmt.bprintf(
+			body_buf[:len(body_buf) - 1],
 			`{{"bufferAddr":"0x%x","bufferSize":%d,"pts":%d,"esData":%d}}`,
 			uintptr(p.packet.data),
 			p.packet.size,
 			i64(p.pts * 1e9),
 			t.media_type == 0 ? 1 : 2,
 		)
-		reply: [256]u8
-		ok := sf_feed(api, body, raw_data(reply[:]), len(reply))
-		delete(body)
-		if !ok {return false}
+		body_buf[len(formatted)] = 0
+		reply[0] = 0
+		if !sf_feed(api, cstring(raw_data(body_buf[:])), raw_data(reply[:]), len(reply)) {
+			return false
+		}
 		text := string(cstring(raw_data(reply[:])))
 		if strings.contains(text, "BufferFull") || strings.contains(text, "Pending") {break}
 		if !strings.contains(text, "Ok") {return false}
 		p = queue.pop_front(&t.packets)
 		t.queued_bytes -= i64(p.packet.size)
 		reader.av_packet_free(&p.packet)
+		fed = true
 	}
-	sync.cond_signal(&t.changed)
+	if fed {sync.cond_signal(&t.changed)}
 	return true
 }

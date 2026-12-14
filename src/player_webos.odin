@@ -467,9 +467,10 @@ poll_player :: proc() {
 			player_transition.presentation_ms = now - player_transition.started_ms
 		}
 		next := max(player_clock, f64(frame) / 1e9)
-		if next != player_clock || !loaded {
+		advanced := next != player_clock
+		if advanced || !loaded {
 			if player_controls_visible() {dirty = true}
-			if next != player_clock {
+			if advanced {
 				player_progress_at = now
 				if !paused && !player_buffering {
 					player_history.position = next
@@ -482,8 +483,10 @@ poll_player :: proc() {
 			if timeline.seek_target_ms >= 0 {model.seek_done(&timeline)}
 			loaded = !player_buffering
 		}
-		sync.atomic_store(&s.state.position, player_clock)
-		for &t in s.tracks {sync.mutex_lock(&t.mutex); sync.cond_signal(&t.changed); sync.mutex_unlock(&t.mutex)}
+		if advanced {
+			sync.atomic_store(&s.state.position, player_clock)
+			for &t in s.tracks {sync.mutex_lock(&t.mutex); sync.cond_signal(&t.changed); sync.mutex_unlock(&t.mutex)}
+		}
 	}
 	if !paused && s.state.skip_end > 0 && player_clock >= s.state.skip_start {
 		if finish_sponsor_span() {return}

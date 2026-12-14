@@ -162,7 +162,12 @@ main :: proc() {
 		apply_control(window)
 		wheel: f32
 		event: sdl.Event
-		wait_ms := next_event_timeout_ms(sdl.GetTicks(), !browsing || resolving ? 20 : 100)
+		base_wait: i32 = 100
+		if !browsing || resolving {
+			base_wait =
+				(!resolving && loaded && !player_buffering && !paused && !player_controls_visible()) ? 40 : 20
+		}
+		wait_ms := next_event_timeout_ms(sdl.GetTicks(), base_wait)
 		if sdl.WaitEventTimeout(&event, wait_ms) {
 			// SDL documents draining the queue after the blocking wait.
 			for {
