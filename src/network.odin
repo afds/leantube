@@ -50,6 +50,7 @@ Network_Result :: struct {
 		Cover,
 		Channel_Avatar,
 		Stream,
+		Sponsor_Segments,
 		Account,
 		Account_Avatar,
 		Login_Code,
@@ -271,6 +272,13 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 				apply_image(renderer, &result)
 			case .Stream:
 				apply_stream(renderer, &result)
+			case .Sponsor_Segments:
+				if !browsing && !return_to_grid && result.playback == playback {
+					delete(sponsor_segments)
+					sponsor_segments = result.segments
+					result.segments = nil
+					if player_controls_visible() {dirty = true}
+				}
 			case .Subtitles:
 				apply_subtitles_result(&result)
 			}

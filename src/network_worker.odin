@@ -382,10 +382,6 @@ network_main :: proc(_: ^thread.Thread) {
 				max_height = request.max_height,
 				allow_opus = allow_opus_audio,
 			)
-			// Deliver the skip plan with the sources, before any media read-ahead.
-			segments: [dynamic]sb.Segment
-			if error == .None &&
-			   !network_stopping() {segments = sb.fetch(&network_client, request.text)}
 			if !post_network_result(
 				{
 					kind = .Stream,
@@ -395,9 +391,24 @@ network_main :: proc(_: ^thread.Thread) {
 					start_paused = request.start_paused,
 					error = error,
 					stream = stream,
-					segments = segments,
 				},
 			) {return}
+			// Fetch SponsorBlock asynchronously so third-party latency never delays playback start.
+			if error == .None && !network_stopping() {
+				segments := sb.fetch(&network_client, request.text)
+				if len(segments) > 0 {
+					if !post_network_result(
+						{
+							kind = .Sponsor_Segments,
+							page = request.page,
+							playback = request.playback,
+							segments = segments,
+						},
+					) {return}
+				} else {
+					delete(segments)
+				}
+			}
 		case .Subtitles:
 			cues, sub_error := yt.fetch_subtitles(&network_client, request.text, network_stopping)
 			if !post_network_result(
