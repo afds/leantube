@@ -129,6 +129,22 @@ consume :: proc(t: ^Track, clock: f64) {
 	}
 	sync.cond_signal(&t.changed)
 }
+// Skip avformat_find_stream_info when MP4/WebM headers already supply all required
+// stream parameters, avoiding pure-CPU software keyframe decoding during startup.
+@(private = "file")
+stream_headers_complete :: proc(format: ^AVFormatContext, media_type: c.int) -> (c.int, bool) {
+	index := av_find_best_stream(format, media_type, -1, -1, nil, 0)
+	if index < 0 {return index, false}
+	stream := format.streams[index]
+	params := stream.codecpar
+	if params == nil || params.codec_id == 0 {return index, false}
+	if media_type == 0 {
+		fr := av_guess_frame_rate(format, stream, nil)
+		return index, params.width > 0 && params.height > 0 && fr.num > 0 && fr.den > 0
+	}
+	return index, params.extradata_size >= 2
+}
+
 read_track :: proc(worker: ^thread.Thread) {
 	t := cast(^Track)worker.data
 	log_track = t
@@ -182,14 +198,20 @@ read_track :: proc(worker: ^thread.Thread) {
 	av_dict_free(&options)
 	t.open_s = seconds_since(stage)
 	stage = time.tick_now()
-	if result >= 0 {result = avformat_find_stream_info(format, nil)}
+	index := c.int(-1)
+	have_headers := false
+	if result >= 0 {
+		index, have_headers = stream_headers_complete(format, t.media_type)
+		if !have_headers {
+			result = avformat_find_stream_info(format, nil)
+			if result >= 0 {
+				index = av_find_best_stream(format, t.media_type, -1, -1, nil, 0)
+				if index < 0 {result = index}
+			}
+		}
+	}
 	t.info_s = seconds_since(stage)
 	stage = time.tick_now()
-	index := c.int(-1)
-	if result >= 0 {
-		index = av_find_best_stream(format, t.media_type, -1, -1, nil, 0)
-		if index < 0 {result = index}
-	}
 	mux: ^AVFormatContext
 	framing: cstring
 	codec: string
