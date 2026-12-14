@@ -227,14 +227,25 @@ history_reports_presented_positions_and_does_not_record_paused_seeks :: proc(t: 
 }
 
 @(test)
-startup_waits_for_three_seconds_and_eos_waits_for_native_completion :: proc(t: ^testing.T) {
-	prepare_player(2.9)
+startup_overlaps_decoder_open_with_preroll_and_eos_waits_for_native_completion :: proc(
+	t: ^testing.T,
+) {
+	prepare_player(1.0)
 	defer stop_playback()
 	for &track in player_reader.tracks {track.eof = false}
 	poll_player()
-	testing.expect_value(t, fake_open, 0)
-	for &track in player_reader.tracks {track.end = 3.2; track.eof = true}
+	testing.expect_value(t, fake_open, 1)
+	testing.expect(t, player_buffering)
+	testing.expect_value(t, fake_play, 0)
+	for &track in player_reader.tracks {
+		track.end = 3.2; track.eof = true
+		queue.push_back(
+			&track.packets,
+			{packet = reader.av_packet_alloc(), pts = 3.1, decode_time = 3.1, end = 3.2},
+		)
+	}
 	poll_player()
+	testing.expect(t, !player_buffering)
 	testing.expect_value(t, fake_open, 1)
 	testing.expect_value(t, fake_eos, 0)
 	fake_controls_visible, dirty = false, false

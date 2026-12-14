@@ -370,11 +370,11 @@ poll_player :: proc() {
 	v, a := &s.tracks[0], &s.tracks[1]
 	sync.mutex_lock(&v.mutex); sync.mutex_lock(&a.mutex)
 	vb, ab := reader.ahead(v, player_clock), reader.ahead(a, player_clock)
-	ready :=
-		(vb >= reader.STARTUP_SECONDS || v.eof) &&
-		(ab >= reader.STARTUP_SECONDS || a.eof) &&
-		reader.current_packet(v) &&
-		reader.current_packet(a)
+	headers_ready := reader.current_packet(v) && reader.current_packet(a)
+	// Initial startup uses a shorter preroll; mid-playback stalls require a full 3s cushion.
+	needed :=
+		player_api != nil && player_buffering && sync.atomic_load(&player_status.frame_ns) >= 0 ? reader.REBUFFER_SECONDS : reader.STARTUP_SECONDS
+	ready := headers_ready && (vb >= needed || v.eof) && (ab >= needed || a.eof)
 	starved := (!reader.span_closed(v) && vb < 0.05) || (!reader.span_closed(a) && ab < 0.05)
 	no_tail := v.eof && a.eof && (!reader.current_packet(v) || !reader.current_packet(a))
 	missing_head := !reader.current_packet(v) || !reader.current_packet(a)
@@ -392,9 +392,10 @@ poll_player :: proc() {
 		if player_clock > 0 {return_to_grid = true} else {player_failed()}
 		return
 	}
-	if player_api == nil && ready {
+	if player_api == nil && headers_ready {
 		player_api, player_status = decoder_open(v, a, player_clock)
 		if player_api == nil {player_failed(); return}
+		player_buffering = !ready
 		player_last_play = 0
 		stream_width, stream_height = int(v.width), int(v.height)
 	}

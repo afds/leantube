@@ -9,8 +9,10 @@ import "core:thread"
 import "core:time"
 import curl "vendor:curl"
 
-STARTUP_SECONDS :: 3.0
+STARTUP_SECONDS :: 1.5
+REBUFFER_SECONDS :: 3.0
 MAXIMUM_SECONDS :: 20.0
+MAXIMUM_BYTES :: 48 * 1024 * 1024
 Options :: struct {
 	mode:                 string,
 	receive_buffer_bytes: c.int,
@@ -307,9 +309,13 @@ read_track :: proc(worker: ^thread.Thread) {
 			front_gap: f64
 			if queue.len(t.packets) > 0 &&
 			   queue.front(&t.packets).generation != h.cancel.generation {front_gap = t.skip_gap}
-			if end - sync.atomic_load(&s.position) - gap <= MAXIMUM_SECONDS &&
-			   (queue.len(t.packets) == 0 ||
-					   end - queue.front(&t.packets).pts - front_gap <= MAXIMUM_SECONDS) {break}
+			ahead_s := end - sync.atomic_load(&s.position) - gap
+			if ahead_s <= REBUFFER_SECONDS ||
+			   (t.queued_bytes < MAXIMUM_BYTES &&
+					   ahead_s <= MAXIMUM_SECONDS &&
+					   (queue.len(t.packets) == 0 ||
+							   end - queue.front(&t.packets).pts - front_gap <=
+								   MAXIMUM_SECONDS)) {break}
 			sync.cond_wait(&t.changed, &t.mutex)
 		}
 		if cancelled(&h.cancel) {av_packet_free(&p)} else {
