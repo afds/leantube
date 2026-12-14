@@ -2,6 +2,7 @@ package org.hyperpuncher.leantube;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.PixelFormat;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
@@ -20,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -148,7 +150,26 @@ public class LeanTubeActivity extends SDLActivity {
 
 	@Override
 	protected SDLSurface createSDLSurface(Context context) {
-		SDLSurface surface = super.createSDLSurface(context);
+		SDLSurface surface = new SDLSurface(context) {
+			@Override
+			public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+				if (Build.VERSION.SDK_INT >= 30) {
+					// Strip gesture/tappable zones once so SDL's safe area tracks only display cutout
+					// and visible system bars while preserving SDL's IME visibility handling.
+					WindowInsets visual = new WindowInsets.Builder(insets)
+						.setInsets(
+							WindowInsets.Type.systemGestures()
+								| WindowInsets.Type.mandatorySystemGestures()
+								| WindowInsets.Type.tappableElement(),
+							Insets.NONE
+						)
+						.build();
+					super.onApplyWindowInsets(v, visual);
+					return insets;
+				}
+				return super.onApplyWindowInsets(v, insets);
+			}
+		};
 		// Place the translucent SDL3/Clay overlay directly above the hardware video SurfaceView.
 		surface.setZOrderMediaOverlay(true);
 		surface.getHolder().setFormat(PixelFormat.TRANSLUCENT);

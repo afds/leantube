@@ -107,7 +107,9 @@ run_android :: proc() {
 	_ = sdl.GL_SetAttribute(.BLUE_SIZE, 8)
 	_ = sdl.GL_SetAttribute(.ALPHA_SIZE, 8)
 
-	window := sdl.CreateWindow("LeanTube", 0, 0, {.OPENGL, .TRANSPARENT, .FULLSCREEN})
+	win_flags: sdl.WindowFlags = {.OPENGL, .TRANSPARENT, .FULLSCREEN}
+	if !sdl.IsTV() {win_flags += {.RESIZABLE}}
+	window := sdl.CreateWindow("LeanTube", 0, 0, win_flags)
 	if window == nil {
 		fmt.eprintln("window failed:", sdl.GetError())
 		sdl.Quit()
