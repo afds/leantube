@@ -291,10 +291,13 @@ draw_subtitles :: proc(renderer: ^sdl.Renderer, controls_visible: bool) -> bool 
 	subtitle_last_cue = idx
 	if cue_text == "" || fonts[.Subtitle] == nil {return true}
 
-	wrap_w := c.int(max(scaled(320), view_width - 2 * scaled(160)))
-	shadow_off := max(1, int(math.round(view_height * (2.0 / 1080.0))))
+	portrait := mobile_portrait()
+	side_margin := max(safe_left, safe_right) + scaled(portrait ? 24 : 160)
+	wrap_w := c.int(max(scaled(320), view_width - 2 * side_margin))
+	video_h := video_viewport_height()
+	shadow_off := max(1, int(math.round(video_h * (2.0 / 1080.0))))
 	// Matches xenon's subtle sub-blur=0.1 / blur=0.2 scaled with video height.
-	blur_sigma := max(f32(0.45), view_height * (0.45 / 1080.0))
+	blur_sigma := max(f32(0.45), video_h * (0.45 / 1080.0))
 
 	key := hash.fnv64a(transmute([]u8)cue_text)
 	key ~=
@@ -314,8 +317,8 @@ draw_subtitles :: proc(renderer: ^sdl.Renderer, controls_visible: bool) -> bool 
 	w := f32(render_assets.sub_w)
 	h := f32(render_assets.sub_h)
 	x := math.round((view_width - w) / 2)
-	bottom_margin := scaled(controls_visible ? 140 : 48)
-	y := math.round(max(scaled(32), view_height - bottom_margin - h))
+	bottom_margin := safe_bottom + scaled(controls_visible ? (portrait ? 196 : 140) : 48)
+	y := math.round(max(safe_top + scaled(32), view_height - bottom_margin - h))
 
 	dst := sdl.FRect{x, y, w, h}
 	if !sdl.RenderTexture(renderer, render_assets.sub_texture, nil, &dst) {return false}

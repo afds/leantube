@@ -20,8 +20,8 @@ Text_Style :: enum u16 {
 BASE_TEXT_SIZES := [Text_Style]u16 {
 	.Body         = 32,
 	.Small        = 26,
-	.Caption      = 20,
-	.Heading      = 36,
+	.Caption      = 23,
+	.Heading      = 40,
 	.Title        = 56,
 	.Player_Title = 48,
 	.Subtitle     = 47,
@@ -97,9 +97,15 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	properties := sdl.CreateProperties()
 	if properties == 0 {return false}
 	defer sdl.DestroyProperties(properties)
-	// GLES uploads the whole atlas for each new glyph. Keep those uploads small.
+	// Keep atlas uploads modest on 1080p webOS GLES, while fitting tall 4K fallback glyphs elsewhere.
+	atlas_size: sdl.Sint64 =
+		(ODIN_PLATFORM_SUBTARGET == .Default && ODIN_ARCH == .arm32) ? 256 : 512
 	if !sdl.SetPointerProperty(properties, ttf.PROP_RENDERER_TEXT_ENGINE_RENDERER, renderer) ||
-	   !sdl.SetNumberProperty(properties, ttf.PROP_RENDERER_TEXT_ENGINE_ATLAS_TEXTURE_SIZE, 128) {
+	   !sdl.SetNumberProperty(
+			   properties,
+			   ttf.PROP_RENDERER_TEXT_ENGINE_ATLAS_TEXTURE_SIZE,
+			   atlas_size,
+		   ) {
 		return false
 	}
 	render_assets.text_engine = ttf.CreateRendererTextEngineWithProperties(properties)
@@ -139,12 +145,21 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 		}
 	}
 	defer for source in sources {if source != nil {ttf.CloseFont(source)}}
+	// Geist named variable-font instances: 4 = Regular (400), 5 = Medium (500), 6 = SemiBold (600).
+	style_faces := [Text_Style]sdl.Sint64 {
+		.Body         = 5 << 16,
+		.Small        = 5 << 16,
+		.Caption      = 4 << 16,
+		.Heading      = 6 << 16,
+		.Title        = 6 << 16,
+		.Player_Title = 6 << 16,
+		.Subtitle     = 0,
+	}
 	for size, style in text_sizes {
 		font_bytes := style == .Subtitle ? RUBIK_FONT : GEIST_FONT
 		stream := sdl.IOFromConstMem(raw_data(font_bytes), len(font_bytes))
 		if stream == nil {return false}
-		// Geist's sixth named instance is SemiBold (600).
-		face: sdl.Sint64 = style == .Player_Title ? 6 << 16 : 0
+		face := style_faces[style]
 		configured :=
 			sdl.SetPointerProperty(properties, ttf.PROP_FONT_CREATE_IOSTREAM_POINTER, stream) &&
 			sdl.SetBooleanProperty(
@@ -174,9 +189,12 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 style_font_size :: proc(style: Text_Style) -> u16 {
-	// Scale subtitles from video height so PC, ODROID, and TV keep the same proportion.
-	factor := style == .Subtitle && view_height > 0 ? view_height / 1080 : ui_scale
-	return u16(max(1, math.round(f32(BASE_TEXT_SIZES[style]) * factor)))
+	// Scale subtitles from 16:9 video height so PC, ODROID, TV, and portrait phones keep proportion.
+	if style == .Subtitle && view_height > 0 {
+		size := f32(BASE_TEXT_SIZES[.Subtitle]) * (video_viewport_height() / 1080)
+		return u16(max(1, math.round(max(size, scaled(22)))))
+	}
+	return u16(max(1, math.round(f32(BASE_TEXT_SIZES[style]) * ui_scale)))
 }
 
 resize_text_style :: proc(style: Text_Style) -> bool {

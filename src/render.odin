@@ -21,15 +21,16 @@ measure_text :: proc "c" (
 ) -> clay.Dimensions {
 	font := fonts[Text_Style(config.fontId)]
 	if text.length == 0 {return {0, f32(ttf.GetFontHeight(font))}}
-	width, height: c.int
+	width: c.int
 	if !ttf.GetStringSize(
 		font,
 		text.chars,
 		c.size_t(text.length),
 		&width,
-		&height,
+		nil,
 	) {running = false; return {}}
-	return {f32(width), f32(height)}
+	// Keep line height fixed to the primary font so tall fallback symbols do not blow out rows.
+	return {f32(width), f32(ttf.GetFontHeight(font))}
 }
 // All platforms share one Clay context with the same limits.
 open_clay :: proc() -> []u8 {
@@ -288,6 +289,12 @@ render_commands :: proc(
 	clips: [16]sdl.Rect
 	clip_depth := 1
 	clips[0] = sdl.Rect{0, 0, i32(view_width), i32(view_height)}
+	if sdl.RenderClipEnabled(renderer) {
+		outer: sdl.Rect
+		if sdl.GetRenderClipRect(renderer, &outer) {
+			_ = sdl.GetRectIntersection(clips[0], outer, &clips[0])
+		}
+	}
 	defer _ = sdl.SetRenderClipRect(renderer, nil)
 	for i in 0 ..< commands.length {
 		command := clay.RenderCommandArray_Get(&commands, i)
@@ -417,16 +424,25 @@ render_commands :: proc(
 			color := text.textColor
 			value := frame_text(font, display)
 			if value == nil {return false}
+			draw_y := box.y
+			text_h: c.int
+			if font_h := ttf.GetFontHeight(font);
+			   ttf.GetTextSize(value, nil, &text_h) && text_h > font_h {
+				draw_y -= f32(text_h - font_h) * 0.5
+			}
 			ok :=
 				ttf.SetTextColor(value, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
-				ttf.DrawRendererText(value, math.round(box.x), math.round(box.y))
+				ttf.DrawRendererText(value, math.round(box.x), math.round(draw_y))
 			if !ok {return false}
 		case .ScissorStart:
 			assert(clip_depth < len(clips))
 			parent := clips[clip_depth - 1]
 			next := pixel_bounds(rect)
-			if !command.renderData.clip.horizontal {next.x = parent.x; next.w = parent.w}
-			if !command.renderData.clip.vertical {next.y = parent.y; next.h = parent.h}
+			// Floating clipTo=.AttachedParent emits ScissorStart with both flags false; clip both axes.
+			if command.renderData.clip.horizontal || command.renderData.clip.vertical {
+				if !command.renderData.clip.horizontal {next.x = parent.x; next.w = parent.w}
+				if !command.renderData.clip.vertical {next.y = parent.y; next.h = parent.h}
+			}
 			clipped: sdl.Rect
 			if !sdl.GetRectIntersection(parent, next, &clipped) {clipped = {}}
 			clips[clip_depth] = clipped
