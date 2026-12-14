@@ -4,7 +4,7 @@ package main
 import "./model"
 import sb "./sponsorblock"
 import "core:c"
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import sdl "vendor:sdl3"
@@ -39,16 +39,17 @@ MPV_OpenGL_FBO :: struct {
 MPV_RENDER_UPDATE_FRAME :: u64(1)
 
 MPV_Loop_State :: struct {
-	final_ms:        f64,
-	cache_end_ms:    f64,
-	sync_hold_until: u64,
-	kms:             bool,
-	started:         bool,
-	show_osd:        bool,
-	osd_dirty:       bool,
-	done:            bool,
-	finished:        bool,
-	err_msg:         string,
+	final_ms:         f64,
+	cache_end_ms:     f64,
+	sync_hold_until:  u64,
+	stall_started_ms: u64,
+	kms:              bool,
+	started:          bool,
+	show_osd:         bool,
+	osd_dirty:        bool,
+	done:             bool,
+	finished:         bool,
+	err_msg:          string,
 }
 
 mpv_handle_event :: proc(
@@ -125,15 +126,32 @@ mpv_handle_event :: proc(
 				if next_loaded != loaded {
 					loaded = next_loaded
 					s.osd_dirty = true
+					now := sdl.GetTicks()
+					if !next_loaded {
+						s.stall_started_ms = now
+						log.warnf(
+							"player: buffering stall pos=%.1fs cache=%.1fs",
+							s.final_ms / 1000.0,
+							s.cache_end_ms / 1000.0,
+						)
+					} else if s.stall_started_ms != 0 {
+						log.infof(
+							"player: buffering resumed after %dms pos=%.1fs cache=%.1fs",
+							now - s.stall_started_ms,
+							s.final_ms / 1000.0,
+							s.cache_end_ms / 1000.0,
+						)
+						s.stall_started_ms = 0
+					}
 				}
 			}
 		}
 	case .LOG_MESSAGE:
 		if ev.data != nil && !mpv_stopping {
 			msg := cast(^MPV_Event_Log_Message)ev.data
-			txt := string(msg.text)
-			if !strings.contains(txt, "http") {
-				fmt.eprintf("[%s] %s", msg.prefix, txt)
+			txt := strings.trim_right(string(msg.text), "\r\n")
+			if txt != "" && !strings.contains(txt, "http") {
+				log.warnf("mpv[%s]: %s", msg.prefix, txt)
 			}
 		}
 	case .PLAYBACK_RESTART:
@@ -164,6 +182,7 @@ mpv_handle_event :: proc(
 			ef := cast(^MPV_Event_End_File)ev.data
 			if ef.reason == .ERROR {
 				s.err_msg = string(mpv_error_string(ef.error))
+				log.errorf("player: end_file error=%s pos=%.1fs", s.err_msg, s.final_ms / 1000.0)
 			} else {
 				s.finished = ef.reason == .EOF
 			}

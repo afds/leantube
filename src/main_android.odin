@@ -4,7 +4,7 @@ package main
 import "./http"
 import "base:runtime"
 import "core:c"
-import "core:fmt"
+import "core:log"
 import "core:sync"
 import "core:sys/android"
 import sdl "vendor:sdl3"
@@ -74,11 +74,13 @@ run_android :: proc() {
 	if sdl.IsTV() {
 		_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
 	}
+	init_logging()
+	defer close_logging()
 	_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 
 	env := cast(^android.JNIEnv)sdl.GetAndroidJNIEnv()
 	if !http.init_android(env) || !init_android_player_bridge(env) {
-		fmt.eprintln("android JNI bridge initialization failed")
+		log.error("android JNI bridge initialization failed")
 		return
 	}
 	defer {
@@ -92,7 +94,7 @@ run_android :: proc() {
 	}
 
 	if !sdl.Init({.VIDEO}) {
-		fmt.eprintln("SDL init failed:", sdl.GetError())
+		log.errorf("SDL init failed: %s", sdl.GetError())
 		return
 	}
 
@@ -111,13 +113,13 @@ run_android :: proc() {
 	if !sdl.IsTV() {win_flags += {.RESIZABLE}}
 	window := sdl.CreateWindow("LeanTube", 0, 0, win_flags)
 	if window == nil {
-		fmt.eprintln("window failed:", sdl.GetError())
+		log.errorf("window failed: %s", sdl.GetError())
 		sdl.Quit()
 		return
 	}
 	renderer := sdl.CreateRenderer(window, "opengles2")
 	if renderer == nil {
-		fmt.eprintln("renderer failed:", sdl.GetError())
+		log.errorf("renderer failed: %s", sdl.GetError())
 		sdl.DestroyWindow(window)
 		sdl.Quit()
 		return
@@ -150,7 +152,7 @@ run_android :: proc() {
 	sdl.SetEventFilter(android_event_filter, nil)
 
 	if !open_text(renderer) {
-		fmt.eprintln("UI assets failed:", sdl.GetError())
+		log.errorf("UI assets failed: %s", sdl.GetError())
 		return
 	}
 	_ = load_config()
@@ -163,7 +165,7 @@ run_android :: proc() {
 	}
 
 	if !render(renderer) {
-		fmt.eprintln("initial frame failed:", sdl.GetError())
+		log.errorf("initial frame failed: %s", sdl.GetError())
 		return
 	}
 	dirty = false

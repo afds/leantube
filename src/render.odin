@@ -5,13 +5,15 @@ import "./model"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:log"
 import "core:math"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
 clay_error :: proc "c" (error: clay.ErrorData) {
 	context = runtime.default_context()
-	fmt.eprintln("layout error:", string(error.errorText.chars[:error.errorText.length]))
+	context.logger = app_logger
+	log.errorf("layout error: %s", string(error.errorText.chars[:error.errorText.length]))
 	running = false
 }
 measure_text :: proc "c" (

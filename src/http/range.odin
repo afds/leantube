@@ -5,6 +5,7 @@ package http
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:log"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -425,8 +426,8 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			continue
 		}
 		if retries_left <= 0 || !range_retryable(result, status) {
-			fmt.eprintf(
-				"reader curl=%d status=%d offset=%d first=%d last=%d total=%d bytes=%d\n",
+			log.errorf(
+				"reader curl=%d status=%d offset=%d first=%d last=%d total=%d bytes=%d",
 				result,
 				status,
 				at,
@@ -438,8 +439,8 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			return false
 		}
 		fallback_tcp := range_should_fallback_tcp(r, result, retries_left)
-		fmt.eprintf(
-			"reader retry curl=%d status=%d offset=%d proto=%d fallback_tcp=%v\n",
+		log.warnf(
+			"reader retry curl=%d status=%d offset=%d proto=%d fallback_tcp=%v",
 			result,
 			status,
 			at,

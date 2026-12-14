@@ -4,7 +4,7 @@ package main
 import "./http"
 import "base:runtime"
 import "core:c"
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import curl "vendor:curl"
@@ -63,8 +63,8 @@ mpv_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
 	if s.reader.cur_status == 403 && s.sources != nil {
 		sync.atomic_store(&s.sources.forbidden, true)
 	}
-	fmt.eprintf(
-		"stream %s retry offset=%d curl=%v status=%d proto=%d\n",
+	log.warnf(
+		"stream %s retry offset=%d curl=%v status=%d proto=%d",
 		s.label,
 		at,
 		result,
@@ -76,6 +76,7 @@ mpv_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
 @(private = "file")
 mpv_stream_read :: proc "c" (cookie: rawptr, buf: [^]u8, nbytes: u64) -> i64 {
 	context = runtime.default_context()
+	context.logger = app_logger
 	s := cast(^MPV_Range_Stream)cookie
 	if sync.atomic_load(&s.cancelled) {return -1}
 	r := &s.reader
@@ -124,6 +125,7 @@ mpv_stream_close :: proc "c" (cookie: rawptr) {
 
 mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_CB_Info) -> c.int {
 	context = runtime.default_context()
+	context.logger = app_logger
 	sources := cast(^MPV_Stream_Sources)user_data
 	if sources == nil || uri == nil || info == nil {return MPV_ERROR_LOADING_FAILED}
 	target, label: string

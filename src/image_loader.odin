@@ -5,6 +5,7 @@ import "./http"
 import yt "./youtube"
 import "base:runtime"
 import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import "core:thread"
@@ -54,7 +55,7 @@ start_image_loader :: proc() -> bool {
 	path := strings.clone_to_cstring(image_loader.directory)
 	defer delete(path)
 	if !sdl.CreateDirectory(path) || !trim_image_cache(image_loader.cache) {
-		fmt.eprintln("image cache is unavailable")
+		log.warn("image cache is unavailable")
 	}
 	for &worker in image_loader.threads {
 		worker = thread.create(image_worker)
@@ -185,8 +186,9 @@ image_stopping :: proc() -> bool {
 
 @(private = "file")
 image_worker :: proc(_: ^thread.Thread) {
+	context.logger = app_logger
 	client, error := http.open()
-	if error != nil {fmt.eprintln("image worker: HTTP client failed:", error); return}
+	if error != nil {log.errorf("image worker: HTTP client failed: %v", error); return}
 	client.cancel = &image_abort
 	defer http.close(&client)
 	for {

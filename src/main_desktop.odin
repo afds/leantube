@@ -7,6 +7,8 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 main :: proc() {
+	init_logging()
+	defer close_logging()
 	if os.exists("app/fonts/Geist.ttf") {
 		app_directory = "app"
 	} else if home := os.get_env("HOME", context.allocator); home != "" {

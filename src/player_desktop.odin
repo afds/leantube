@@ -4,6 +4,7 @@ package main
 import "./model"
 import yt "./youtube"
 import "core:fmt"
+import "core:log"
 import sdl "vendor:sdl3"
 
 POINTER_CARD_HOLD :: false
@@ -46,6 +47,7 @@ load_video :: proc(
 	position_ms: f64 = 0,
 	start_paused: bool = false,
 ) {
+	when UI_TEST {_ = log.Level.Info}
 	when !UI_TEST {
 		if stream.url != "" {
 			resolving = false
@@ -103,8 +105,8 @@ load_video :: proc(
 				was_paused := paused
 				desktop_recovery_at = now
 				desktop_recoveries += 1
-				fmt.eprintf(
-					"player recovery attempt=%d position_s=%.3f client=%s rejected=%v\n",
+				log.warnf(
+					"player recovery attempt=%d position_s=%.3f client=%s rejected=%v",
 					desktop_recoveries,
 					resume_ms / 1000,
 					stream.client,

@@ -6,6 +6,11 @@ import "core:os"
 import "core:sys/posix"
 
 setup_logging :: proc() {
+	log_path := APP_TEMP_PREFIX + ".log"
+	if info, err := os.stat(log_path, context.temp_allocator);
+	   err == nil && info.size >= LOG_MAX_BYTES {
+		_ = os.rename(log_path, APP_TEMP_PREFIX + ".log.1")
+	}
 	log := posix.open(APP_TEMP_PREFIX + ".log", {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
 	if log >= 0 {
 		posix.dup2(log, posix.STDOUT_FILENO)

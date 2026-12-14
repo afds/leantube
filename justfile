@@ -279,10 +279,20 @@ stop:
 	ares-shell -r 'for i in 1 2 3 4 5; do if ! pidof leantube >/dev/null; then exit 0; fi; sleep 1; done; exit 1'
 	bash scripts/luna.sh com.webos.media/getActivePipelines | jq -e --arg id {{app_id}} '[.[] | select(.appId == $id)] | length == 0' >/dev/null
 
-logs:
-	@mkdir -p build
-	@ares-pull /tmp/leantube.log build >/dev/null
-	@tail -n 100 build/leantube.log
+logs target="webos" lines="100":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	case {{quote(target)}} in
+		webos)
+			mkdir -p build
+			ares-pull /tmp/leantube.log build >/dev/null
+			tail -n {{quote(lines)}} build/leantube.log
+			;;
+		odroid)
+			ssh odroid "tail -n {{quote(lines)}} /run/user/1000/leantube.log 2>/dev/null || tail -n {{quote(lines)}} /tmp/leantube.log"
+			;;
+		*) echo 'expected webos or odroid' >&2; exit 2 ;;
+	esac
 
 status:
 	bash scripts/luna.sh com.webos.media/getActivePipelines | jq --arg id {{app_id}} '[.[] | select(.appId == $id) | {id,mediaState,is_foreground,resource}]'

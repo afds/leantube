@@ -4,7 +4,7 @@ package main
 import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import "core:sys/android"
@@ -180,8 +180,8 @@ init_player :: proc() {
 		}
 	}
 	for limit in playback_limits {
-		fmt.printf(
-			"android codec=%s width=%d height=%d fps=%d\n",
+		log.infof(
+			"android codec=%s width=%d height=%d fps=%d",
 			limit.codec,
 			limit.width,
 			limit.height,
@@ -206,7 +206,7 @@ recover_android_playback :: proc() -> bool {
 	paused_now := paused
 	android_recovery_at = now
 	android_recoveries += 1
-	fmt.eprintf("android player recovery position_s=%.3f\n", position_ms / 1000)
+	log.warnf("android player recovery position_s=%.3f", position_ms / 1000)
 	stop_playback(true)
 	resolve_selected(position_ms, paused_now)
 	return true

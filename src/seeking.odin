@@ -2,7 +2,7 @@ package main
 
 import "./model"
 import sb "./sponsorblock"
-import "core:fmt"
+import "core:log"
 import sdl "vendor:sdl3"
 
 // Remote presses move the knob at once. One seek follows the last press, so
@@ -68,7 +68,7 @@ skip_sponsor_at :: proc(from: f64, minimum_ms: f64 = 0) {
 	target = max(target, minimum_ms)
 	target = max(target, sb.skip_target(sponsor_segments[:], target, duration_ms))
 	if seek_to(target) {
-		fmt.printf("sponsor skip %.3f -> %.3f seconds\n", from / 1000, target / 1000)
+		log.infof("sponsor skip %.3f -> %.3f seconds", from / 1000, target / 1000)
 		sb.mark_skipped(sponsor_segments[:], from, target)
 	}
 }

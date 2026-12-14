@@ -3,7 +3,7 @@ package main
 import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync/chan"
 import sdl "vendor:sdl3"
@@ -218,7 +218,7 @@ apply_stream :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 			show_player_channel(result.stream.channel_id)
 		}
 		set_player_stream_qualities(&result.stream)
-		fmt.printf("{{\"event\":\"stream\",\"client\":\"%s\"}}\n", result.stream.client)
+		log.infof("stream client=%s", result.stream.client)
 		load_video(result.stream, renderer, result.position_ms, result.start_paused)
 		show_player_controls()
 	}

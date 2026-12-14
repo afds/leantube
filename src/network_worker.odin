@@ -5,7 +5,7 @@ import "./http"
 import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import "core:sync/chan"
@@ -28,33 +28,33 @@ start_network :: proc() -> bool {
 	error: http.Error
 	network_client, error = http.open()
 	if error != nil {
-		fmt.eprintln("network: HTTP client initialization failed:", error)
+		log.errorf("network: HTTP client initialization failed: %v", error)
 		return false
 	}
 	network_event = sdl.EventType(sdl.RegisterEvents(1))
 	if u32(network_event) == 0 {
-		fmt.eprintln("network: event registration failed:", sdl.GetError())
+		log.errorf("network: event registration failed: %s", sdl.GetError())
 		return false
 	}
 	requests, req_error := chan.create(chan.Chan(Network_Request), 8, context.allocator)
 	if req_error != .None {
-		fmt.eprintln("network: request channel creation failed:", req_error)
+		log.errorf("network: request channel creation failed: %v", req_error)
 		return false
 	}
 	network_requests = requests
 	results, res_error := chan.create(chan.Chan(Network_Result), 8, context.allocator)
 	if res_error != .None {
-		fmt.eprintln("network: result channel creation failed:", res_error)
+		log.errorf("network: result channel creation failed: %v", res_error)
 		return false
 	}
 	network_results = results
 	if !start_image_loader() {
-		fmt.eprintln("network: image worker creation failed")
+		log.error("network: image worker creation failed")
 		return false
 	}
 	network_thread = thread.create(network_main)
 	if network_thread == nil {
-		fmt.eprintln("network: worker thread creation failed")
+		log.error("network: worker thread creation failed")
 		return false
 	}
 	if load_auth() {use_current_account()}
@@ -116,6 +116,7 @@ refresh_session :: proc(
 }
 
 network_main :: proc(_: ^thread.Thread) {
+	context.logger = app_logger
 	session_auth: Auth_Token
 	defer {free_auth_token(&session_auth); yt.set_access_token("")}
 	session_account: u32
@@ -230,7 +231,7 @@ network_main :: proc(_: ^thread.Thread) {
 						request.finished,
 					)
 				}
-				if error != .None {fmt.eprintf("watch history update failed: %v\n", error)}
+				if error != .None {log.warnf("watch history update failed: %v", error)}
 				continue
 			}
 			if request.kind == .Card_Action || request.kind == .Card_Membership {
