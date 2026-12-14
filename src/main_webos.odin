@@ -157,6 +157,7 @@ main :: proc() {
 	fmt.println("video grid presented")
 	previous_frame := sdl.GetTicks()
 	for running && !window_closing && sync.atomic_load(&interrupted) == 0 {
+		defer free_all(context.temp_allocator)
 		poll_services()
 		if return_to_grid {stop_touch(); stop_playback()}
 		apply_control(window)

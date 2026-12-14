@@ -284,7 +284,7 @@ play_mpv_embedded :: proc(
 	dirty = true
 
 	for running {
-		free_all(context.temp_allocator)
+		defer free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 		hidden := window_hidden(window)
 		wait_ms := next_event_timeout_ms(now, -1, hidden)

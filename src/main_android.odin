@@ -172,6 +172,7 @@ run_android :: proc() {
 
 	previous_frame := sdl.GetTicks()
 	for running {
+		defer free_all(context.temp_allocator)
 		if return_to_grid {stop_touch(); stop_playback()}
 		hidden := sync.atomic_load(&android_backgrounded) != 0
 		if sync.atomic_exchange(&android_device_reset, 0) != 0 {

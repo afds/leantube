@@ -139,6 +139,7 @@ run_desktop :: proc(renderer: ^sdl.Renderer) {
 	dirty = false
 	window := sdl.GetRenderWindow(renderer)
 	for running {
+		defer free_all(context.temp_allocator)
 		hidden := window_hidden(window)
 		wheel: f32
 		event: sdl.Event

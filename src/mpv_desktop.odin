@@ -693,7 +693,7 @@ play_mpv_stream :: proc(
 	hide_player_controls()
 
 	for {
-		free_all(context.temp_allocator)
+		defer free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 		keys: [16]Evdev_Key
 		count := evdev_poll(&evdev, keys[:])
