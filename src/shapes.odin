@@ -72,83 +72,104 @@ rounded_shape_sw :: proc(
 
 	cx := rect.x + rect.w * 0.5
 	cy := rect.y + rect.h * 0.5
-	hx := rect.w * 0.5
-	hy := rect.h * 0.5
+	SW_Shape :: struct {
+		cx, hx, hy, inv_edge: f32,
+		sr, sg, sb, base_a:   f32,
+		sr_u8, sg_u8, sb_u8:  u8,
+	}
+	hx, hy := rect.w * 0.5, rect.h * 0.5
 	max_r := min(hx, hy)
-	inv_edge := 1.0 / max(edge_width, 1.0)
-	sr, sg, sb := color[0], color[1], color[2]
-	base_a := color[3] / 255.0
-	sr_u8, sg_u8, sb_u8 := u8(clamp(sr, 0, 255)), u8(clamp(sg, 0, 255)), u8(clamp(sb, 0, 255))
+	half_e := max(edge_width, 1.0) * 0.5
+	s := SW_Shape {
+		cx       = cx,
+		hx       = hx,
+		hy       = hy,
+		inv_edge = 1.0 / max(edge_width, 1.0),
+		sr       = color[0],
+		sg       = color[1],
+		sb       = color[2],
+		base_a   = color[3] / 255.0,
+		sr_u8    = u8(clamp(color[0], 0, 255)),
+		sg_u8    = u8(clamp(color[1], 0, 255)),
+		sb_u8    = u8(clamp(color[2], 0, 255)),
+	}
+	tl := clamp(corners.topLeft, 0, max_r)
+	tr := clamp(corners.topRight, 0, max_r)
+	bl := clamp(corners.bottomLeft, 0, max_r)
+	br := clamp(corners.bottomRight, 0, max_r)
+	top_r, bot_r := max(tl, tr), max(bl, br)
 	pixels := ([^]u8)(surface.pixels)
 	pitch := int(surface.pitch)
 
+	blend_pixel :: #force_inline proc(s: SW_Shape, row: [^]u8, px: i32, sa: f32) {
+		off := int(px) * 4
+		if sa >= 0.998 {
+			row[off + 0], row[off + 1], row[off + 2], row[off + 3] = s.sb_u8, s.sg_u8, s.sr_u8, 255
+			return
+		}
+		da := f32(row[off + 3]) / 255.0
+		if da <= 0 {
+			row[off + 0], row[off + 1], row[off + 2] = s.sb_u8, s.sg_u8, s.sr_u8
+			row[off + 3] = u8(clamp(math.round(sa * 255.0), 0, 255))
+			return
+		}
+		inv_sa := 1.0 - sa
+		out_a := sa + da * inv_sa
+		if out_a > 0 {
+			inv_oa := 1.0 / out_a
+			w_dst := da * inv_sa
+			row[off + 0] = u8(
+				clamp(math.round((s.sb * sa + f32(row[off + 0]) * w_dst) * inv_oa), 0, 255),
+			)
+			row[off + 1] = u8(
+				clamp(math.round((s.sg * sa + f32(row[off + 1]) * w_dst) * inv_oa), 0, 255),
+			)
+			row[off + 2] = u8(
+				clamp(math.round((s.sr * sa + f32(row[off + 2]) * w_dst) * inv_oa), 0, 255),
+			)
+			row[off + 3] = u8(clamp(math.round(out_a * 255.0), 0, 255))
+		}
+	}
+
+	sdf_span :: #force_inline proc(s: SW_Shape, row: [^]u8, start_x, end_x: i32, dy, rl, rr: f32) {
+		for px in start_x ..< end_x {
+			dx := (f32(px) + 0.5) - s.cx
+			r := dx < 0 ? rl : rr
+			qx := abs(dx) - (s.hx - r)
+			qy := abs(dy) - (s.hy - r)
+			d := qx > 0 && qy > 0 ? math.sqrt(qx * qx + qy * qy) - r : max(qx, qy) - r
+			cov := clamp(0.5 - d * s.inv_edge, 0, 1)
+			if cov > 0 {blend_pixel(s, row, px, s.base_a * cov)}
+		}
+	}
+
 	for py in y0 ..< y1 {
-		dy := (f32(py) + 0.5) - cy
+		fy := f32(py) + 0.5
+		dy := fy - cy
+		rl := dy < 0 ? tl : bl
+		rr := dy < 0 ? tr : br
 		row := pixels[int(py) * pitch:]
-		for px in x0 ..< x1 {
-			dx := (f32(px) + 0.5) - cx
-			raw_r: f32
-			if dy < 0 {
-				raw_r = dx < 0 ? corners.topLeft : corners.topRight
-			} else {
-				raw_r = dx < 0 ? corners.bottomLeft : corners.bottomRight
-			}
-			r := clamp(raw_r, 0, max_r)
-			qx := abs(dx) - (hx - r)
-			qy := abs(dy) - (hy - r)
-			d: f32
-			if qx > 0 && qy > 0 {
-				d = math.sqrt(qx * qx + qy * qy) - r
-			} else {
-				d = max(qx, qy) - r
-			}
-			cov := clamp(0.5 - d * inv_edge, 0, 1)
-			if cov <= 0 {continue}
-			sa := base_a * cov
-			off := int(px) * 4
-			if sa >= 0.998 {
-				row[off + 0] = sb_u8
-				row[off + 1] = sg_u8
-				row[off + 2] = sr_u8
-				row[off + 3] = 255
-			} else {
-				da := f32(row[off + 3]) / 255.0
-				if da <= 0 {
-					row[off + 0] = sb_u8
-					row[off + 1] = sg_u8
-					row[off + 2] = sr_u8
-					row[off + 3] = u8(clamp(math.round(sa * 255.0), 0, 255))
-				} else {
-					inv_sa := 1.0 - sa
-					out_a := sa + da * inv_sa
-					if out_a > 0 {
-						inv_oa := 1.0 / out_a
-						w_dst := da * inv_sa
-						row[off + 0] = u8(
-							clamp(
-								math.round((sb * sa + f32(row[off + 0]) * w_dst) * inv_oa),
-								0,
-								255,
-							),
-						)
-						row[off + 1] = u8(
-							clamp(
-								math.round((sg * sa + f32(row[off + 1]) * w_dst) * inv_oa),
-								0,
-								255,
-							),
-						)
-						row[off + 2] = u8(
-							clamp(
-								math.round((sr * sa + f32(row[off + 2]) * w_dst) * inv_oa),
-								0,
-								255,
-							),
-						)
-						row[off + 3] = u8(clamp(math.round(out_a * 255.0), 0, 255))
-					}
+		// Fast path for the solid interior span (cov == 1) without per-pixel SDF/sqrt.
+		if fy >= rect.y + half_e && fy <= rect.y + rect.h - half_e {
+			in_mid :=
+				fy >= rect.y + max(top_r, half_e) && fy <= rect.y + rect.h - max(bot_r, half_e)
+			inset_l := in_mid ? half_e : max(rl, half_e)
+			inset_r := in_mid ? half_e : max(rr, half_e)
+			ix0 := clamp(i32(math.ceil(rect.x + inset_l)), x0, x1)
+			ix1 := clamp(i32(math.floor(rect.x + rect.w - inset_r)), ix0, x1)
+			sdf_span(s, row, x0, ix0, dy, rl, rr)
+			if s.base_a >= 0.998 {
+				for px in ix0 ..< ix1 {
+					off := int(px) * 4
+					row[off + 0], row[off + 1], row[off + 2], row[off + 3] =
+						s.sb_u8, s.sg_u8, s.sr_u8, 255
 				}
+			} else {
+				for px in ix0 ..< ix1 {blend_pixel(s, row, px, s.base_a)}
 			}
+			sdf_span(s, row, ix1, x1, dy, rl, rr)
+		} else {
+			sdf_span(s, row, x0, x1, dy, rl, rr)
 		}
 	}
 	return true
