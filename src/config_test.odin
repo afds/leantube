@@ -98,3 +98,24 @@ config_recovers_from_partial_duplicate_and_all_hidden_files :: proc(t: ^testing.
 	testing.expect_value(t, config_visible_section_count(), 1)
 	testing.expect(t, app_config.sections[0].visible)
 }
+
+@(test)
+config_enforces_mobile_feed_section_limit :: proc(t: ^testing.T) {
+	old_config, old_mobile := app_config, mobile_device
+	defer {app_config = old_config; mobile_device = old_mobile}
+	reset_config()
+	mobile_device = true
+	config_enforce_mobile_limit()
+
+	testing.expect_value(t, config_visible_feed_section_count(), MOBILE_MAX_SECTIONS)
+	testing.expect(t, config_section_visible(.Search))
+	// Section 0 is Search, 1..5 are visible feed tabs, 6 is Playlists (trimmed).
+	testing.expect(t, !config_toggle_section(6))
+	// Search toggles independently of the 5 feed tab slots.
+	testing.expect(t, config_toggle_section(0) && !config_section_visible(.Search))
+	testing.expect(t, config_toggle_section(0) && config_section_visible(.Search))
+	// Hiding one visible feed tab frees a slot for Playlists.
+	testing.expect(t, config_toggle_section(1))
+	testing.expect(t, config_toggle_section(6))
+	testing.expect_value(t, config_visible_feed_section_count(), MOBILE_MAX_SECTIONS)
+}

@@ -185,7 +185,14 @@ load_config :: proc() -> bool {
 			app_config.sections[0].visible = true
 		}
 	}
+	config_enforce_mobile_limit()
 	return true
+}
+
+MOBILE_MAX_SECTIONS :: 5
+
+is_feed_section :: proc(item: Navigation) -> bool {
+	return item != .Account && item != .Search && item != .Settings
 }
 
 config_visible_section_count :: proc() -> int {
@@ -194,6 +201,39 @@ config_visible_section_count :: proc() -> int {
 		if section.visible {count += 1}
 	}
 	return count
+}
+
+config_visible_feed_section_count :: proc() -> int {
+	count := 0
+	for section in app_config.sections {
+		if section.visible && is_feed_section(section.id) {count += 1}
+	}
+	return count
+}
+
+config_can_show_section :: proc(index: int) -> bool {
+	if index < 0 || index >= len(app_config.sections) {return false}
+	section := app_config.sections[index]
+	if !mobile_device || section.visible || !is_feed_section(section.id) {return true}
+	return config_visible_feed_section_count() < MOBILE_MAX_SECTIONS
+}
+
+// On compact phones, keep at most MOBILE_MAX_SECTIONS feed sections visible so Settings
+// matches the portrait bottom bar and landscape rail 1-to-1.
+config_enforce_mobile_limit :: proc() {
+	if !mobile_device {return}
+	seen := 0
+	for &section in app_config.sections {
+		if !section.visible || !is_feed_section(section.id) {continue}
+		if seen >= MOBILE_MAX_SECTIONS {
+			section.visible = false
+		} else {
+			seen += 1
+		}
+	}
+	if !config_section_visible(app_config.default_section) {
+		app_config.default_section = config_effective_default_section()
+	}
 }
 
 config_section_visible :: proc(item: Navigation) -> bool {
@@ -230,6 +270,9 @@ config_move_section :: proc(index, delta: int) -> bool {
 config_toggle_section :: proc(index: int) -> bool {
 	if index < 0 || index >= len(app_config.sections) {return false}
 	if app_config.sections[index].visible && config_visible_section_count() <= 1 {
+		return false
+	}
+	if !app_config.sections[index].visible && !config_can_show_section(index) {
 		return false
 	}
 	app_config.sections[index].visible = !app_config.sections[index].visible
