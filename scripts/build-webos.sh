@@ -96,8 +96,8 @@ reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplay
 	-l:libcurl.so.4 -l:libssl.so.4 -l:libcrypto.so.4 -lz -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o "$stage/$app_main"
 cp -a app/. "$stage/"
-# Fonts are embedded in the binary via #load; keep only their license files.
-rm -f "$stage/icon.svg" "$stage"/fonts/*.ttf
+# Fonts and SVG icons are embedded in the binary via #load; keep only license files.
+rm -rf "$stage/icon.svg" "$stage/icons" "$stage"/fonts/*.ttf
 mkdir -p "$stage/lib"
 cp -a "$WEBOS_PLATFORM/runtime/." "$stage/lib/"
 cp -a "$WEBOS_PLATFORM/licenses/." "$stage/licenses/"
