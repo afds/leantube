@@ -220,7 +220,10 @@ decoder_feed :: proc(api: ^Starfish, t: ^reader.Track, limit: f64) -> bool {
 		}
 		text := string(cstring(raw_data(reply[:])))
 		if strings.contains(text, "BufferFull") || strings.contains(text, "Pending") {break}
-		if !strings.contains(text, "Ok") {return false}
+		if !strings.contains(text, "Ok") {
+			fmt.eprintf("decoder_feed rejected es=%d reply=%s\n", t.media_type == 0 ? 1 : 2, text)
+			return false
+		}
 		p = queue.pop_front(&t.packets)
 		t.queued_bytes -= i64(p.packet.size)
 		reader.av_packet_free(&p.packet)

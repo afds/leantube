@@ -89,7 +89,9 @@ http_statistics_log :: proc "c" (_: rawptr, level: c.int, format: cstring, args:
 seconds_since :: proc(start: time.Tick) -> f64 {return time.duration_seconds(
 		time.tick_since(start),
 	)}
-rational_seconds :: proc(value: Rational) -> f64 {return f64(value.num) / f64(value.den)}
+rational_seconds :: proc(value: Rational) -> f64 {
+	return value.den == 0 ? 0 : f64(value.num) / f64(value.den)
+}
 clear_track :: proc(t: ^Track) {
 	for queue.len(t.packets) > 0 {
 		p := queue.pop_front(&t.packets)
