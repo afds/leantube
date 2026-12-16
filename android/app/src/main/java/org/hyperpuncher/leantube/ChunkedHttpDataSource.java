@@ -30,11 +30,15 @@ import java.util.Map;
 final class ChunkedHttpDataSource implements DataSource {
 	private static final String TAG = "LeanTube";
 	static final int INITIAL_CHUNK_BYTES = 256 * 1024;
-	static final int VIDEO_CHUNK_BYTES = 1024 * 1024;
+	static final int VIDEO_CHUNK_BYTES = 2 * 1024 * 1024;
 	static final int AUDIO_CHUNK_BYTES = 256 * 1024;
 	private static final long CHUNK_DEADLINE_MS = 15_000L;
-	private static final long LOW_SPEED_LIMIT_BPS = 16L * 1024L;
-	private static final long LOW_SPEED_TIME_MS = 3_000L;
+	private static final long LOW_SPEED_LIMIT_BPS = 64L * 1024L;
+	private static final long LOW_SPEED_TIME_MS = 4_000L;
+	private static final int H3_MIN_SAMPLE_BYTES = 512 * 1024;
+	private static final long H3_MIN_BYTES_PER_S = 512L * 1024L;
+	private static final long H3_SEVERE_BYTES_PER_S = 128L * 1024L;
+	private static final int H3_SLOW_CHUNKS = 2;
 	private static final long REDIRECT_TTL_MS = 10L * 60L * 1000L;
 	private static final int MAX_ATTEMPTS = 3;
 
@@ -65,6 +69,7 @@ final class ChunkedHttpDataSource implements DataSource {
 	@Nullable private HttpDataSource primary;
 	@Nullable private HttpDataSource fallback;
 	private boolean useFallback;
+	private int slowPrimaryChunks;
 
 	private final int chunkBytes;
 	private final byte[] chunkBuf;
@@ -119,6 +124,7 @@ final class ChunkedHttpDataSource implements DataSource {
 			chunkBase = 0L;
 			chunkLen = 0;
 			useFallback = false;
+			slowPrimaryChunks = 0;
 			lastUri = dataSpec.uri;
 			lastResponseHeaders = Collections.emptyMap();
 		}
@@ -315,6 +321,9 @@ final class ChunkedHttpDataSource implements DataSource {
 				recordResponse(targetUri, finalUri, headers);
 				if (fallbackNow) {
 					useFallback = true;
+					slowPrimaryChunks = 0;
+				} else {
+					checkPrimaryThroughput(bytesRead, SystemClock.elapsedRealtime() - startedAtMs);
 				}
 				chunkBase = position;
 				chunkLen = bytesRead;
@@ -367,6 +376,25 @@ final class ChunkedHttpDataSource implements DataSource {
 			throw lastError;
 		}
 		return false;
+	}
+
+	private void checkPrimaryThroughput(int bytesRead, long elapsedMs) {
+		if (fallbackFactory == null || bytesRead < H3_MIN_SAMPLE_BYTES) {
+			return;
+		}
+		long bytesPerSec = (bytesRead * 1000L) / Math.max(1L, elapsedMs);
+		if (bytesPerSec >= H3_MIN_BYTES_PER_S) {
+			slowPrimaryChunks = 0;
+			return;
+		}
+		slowPrimaryChunks += 1;
+		if (bytesPerSec < H3_SEVERE_BYTES_PER_S || slowPrimaryChunks >= H3_SLOW_CHUNKS) {
+			useFallback = true;
+			slowPrimaryChunks = 0;
+			resolvedUri = null;
+			resolvedAtMs = 0L;
+			Log.w(TAG, "Slow HTTP/3 (" + (bytesPerSec / 1024L) + " KiB/s), falling back to TCP");
+		}
 	}
 
 	private void recordResponse(

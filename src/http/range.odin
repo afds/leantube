@@ -14,11 +14,16 @@ import curl "vendor:curl"
 
 // Shared range chunk sizes and stall cutoffs across desktop, Odroid, and webOS.
 RANGE_INITIAL_BYTES :: 256 * 1024
-RANGE_VIDEO_BYTES :: 1024 * 1024
+RANGE_VIDEO_BYTES :: 2 * 1024 * 1024
 RANGE_AUDIO_BYTES :: 256 * 1024
-RANGE_TIMEOUT_MS :: 30000
-RANGE_LOW_SPEED_LIMIT :: 16 * 1024
-RANGE_LOW_SPEED_TIME :: 5
+RANGE_TIMEOUT_MS :: 15000
+RANGE_LOW_SPEED_LIMIT :: 64 * 1024
+RANGE_LOW_SPEED_TIME :: 4
+// Fall back from HTTP/3 to TCP if QUIC throughput is severely throttled.
+RANGE_H3_MIN_SAMPLE_BYTES :: 512 * 1024
+RANGE_H3_MIN_BYTES_PER_S :: 512 * 1024
+RANGE_H3_SEVERE_BYTES_PER_S :: 128 * 1024
+RANGE_H3_SLOW_CHUNKS :: 2
 
 // Maximum lifetime for a cached 302 redirect target even if Cache-Control allows longer.
 MAX_REDIRECT_CACHE_S :: 600
@@ -63,6 +68,7 @@ Range_Reader :: struct {
 	redirect_cache_ok:                             bool,
 	redirect_max_age:                              i64,
 	hop_max_age:                                   i64,
+	slow_h3_chunks:                                int,
 }
 
 parse_content_range :: proc(line: string) -> (first, last, total: i64, ok: bool) {
@@ -344,8 +350,26 @@ range_valid_response :: proc(r: ^Range_Reader, at, end: i64, status: c.long) -> 
 @(private = "package")
 range_should_fallback_tcp :: proc(r: ^Range_Reader, code: curl.code, retries_left: int) -> bool {
 	if r.strict_h3 || !r.http3 {return false}
-	if code == .E_HTTP3 || code == .E_QUIC_CONNECT_ERROR {return true}
-	return retries_left == 1 && r.protocol != curl.HTTP_VERSION_3
+	return code != .E_OK || retries_left == 1
+}
+
+@(private = "package")
+range_check_h3_throughput :: proc(r: ^Range_Reader, bytes: int, elapsed: time.Duration) {
+	if r.strict_h3 || !r.http3 || r.protocol != curl.HTTP_VERSION_3 {return}
+	if bytes < RANGE_H3_MIN_SAMPLE_BYTES {return}
+	elapsed_ms := max(i64(elapsed / time.Millisecond), 1)
+	bytes_per_s := i64(bytes) * 1000 / elapsed_ms
+	if bytes_per_s >= RANGE_H3_MIN_BYTES_PER_S {
+		r.slow_h3_chunks = 0
+		return
+	}
+	r.slow_h3_chunks += 1
+	if bytes_per_s < RANGE_H3_SEVERE_BYTES_PER_S || r.slow_h3_chunks >= RANGE_H3_SLOW_CHUNKS {
+		r.http3 = false
+		r.slow_h3_chunks = 0
+		range_clear_redirect(r)
+		log.warnf("reader: slow HTTP/3 (%d KiB/s), falling back to TCP", bytes_per_s / 1024)
+	}
 }
 
 @(private = "file")
@@ -399,7 +423,9 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 		target_url := using_resolved ? r.resolved_url : r.url
 		if range_prepare(r, target_url, using_resolved, at, end, fresh) != .E_OK {return false}
 
+		fetch_start := time.tick_now()
 		result := curl.easy_perform(r.handle)
+		fetch_elapsed := time.tick_since(fetch_start)
 		status, protocol, connections: c.long
 		_ = curl.easy_getinfo(r.handle, .RESPONSE_CODE, &status)
 		_ = curl.easy_getinfo(r.handle, .HTTP_VERSION, &protocol)
@@ -418,6 +444,17 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			r.total = r.length
 			r.base = at
 			range_cache_effective_url(r)
+			if fetch_elapsed >= 1500 * time.Millisecond {
+				log.warnf(
+					"reader: slow range offset=%d bytes=%d ms=%d proto=%d retries=%d",
+					at,
+					len(r.bytes),
+					i64(fetch_elapsed / time.Millisecond),
+					r.protocol,
+					r.retries,
+				)
+			}
+			range_check_h3_throughput(r, len(r.bytes), fetch_elapsed)
 			return true
 		}
 

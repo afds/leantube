@@ -5,6 +5,7 @@ package http
 
 import "core:c"
 import "core:testing"
+import "core:time"
 import curl "vendor:curl"
 
 @(test)
@@ -72,20 +73,30 @@ parse_cache_max_age_respects_rfc9110 :: proc(t: ^testing.T) {
 }
 
 @(test)
-range_keeps_http3_on_transient_retries_after_h3_worked :: proc(t: ^testing.T) {
+range_tcp_fallback_policy :: proc(t: ^testing.T) {
 	r := Range_Reader {
-		http3 = true,
+		http3    = true,
+		protocol = curl.HTTP_VERSION_3,
 	}
-	// QUIC-level errors fall back immediately.
-	testing.expect(t, range_should_fallback_tcp(&r, .E_HTTP3, 2))
-	testing.expect(t, range_should_fallback_tcp(&r, .E_QUIC_CONNECT_ERROR, 2))
-	// Timeout before H3 has ever worked retries H3 first, then falls back on last retry.
-	testing.expect(t, !range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 2))
-	testing.expect(t, range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 1))
-	// Once H3 has succeeded on this reader, transient timeouts stay on H3.
-	r.protocol = curl.HTTP_VERSION_3
-	testing.expect(t, !range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 1))
-	// Strict H3 never falls back even on QUIC errors.
-	r.strict_h3 = true
+	defer delete(r.resolved_url)
+	// Transport errors fall back immediately; HTTP 5xx/429 falls back only on last retry.
+	testing.expect(t, range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 2))
+	testing.expect(t, !range_should_fallback_tcp(&r, .E_OK, 2))
+	testing.expect(t, range_should_fallback_tcp(&r, .E_OK, 1))
+	// One slow chunk resets after a fast chunk; two consecutive slow chunks switch to TCP.
+	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
+	range_check_h3_throughput(&r, 1024 * 1024, 500 * time.Millisecond)
+	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
+	testing.expect(t, r.http3)
+	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
+	testing.expect(t, !r.http3)
+	// Severe throttling (< 128 KiB/s) switches on a single chunk.
+	r.http3 = true
+	range_check_h3_throughput(&r, 1024 * 1024, 10 * time.Second)
+	testing.expect(t, !r.http3)
+	// Strict H3 never falls back on errors or throttling.
+	r.http3, r.strict_h3 = true, true
 	testing.expect(t, !range_should_fallback_tcp(&r, .E_HTTP3, 1))
+	range_check_h3_throughput(&r, 1024 * 1024, 10 * time.Second)
+	testing.expect(t, r.http3)
 }
