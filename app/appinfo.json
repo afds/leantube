@@ -1,6 +1,6 @@
 {
 	"id": "org.hyperpuncher.leantube",
-	"version": "0.15.1",
+	"version": "0.15.2",
 	"vendor": "hyperpuncher",
 	"type": "native",
 	"main": "leantube",
