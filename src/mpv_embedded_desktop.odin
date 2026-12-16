@@ -121,12 +121,19 @@ mpv_handle_event :: proc(
 				}
 			}
 		case 5:
-			if prop.format == .FLAG && s.started {
-				next_loaded := (cast(^c.int)prop.data)^ == 0
+			if prop.format == .FLAG {
+				buffering := (cast(^c.int)prop.data)^ != 0
+				now := sdl.GetTicks()
+				if !s.started {
+					if buffering && s.stall_started_ms == 0 {
+						s.stall_started_ms = now
+					}
+					return
+				}
+				next_loaded := !buffering
 				if next_loaded != loaded {
 					loaded = next_loaded
 					s.osd_dirty = true
-					now := sdl.GetTicks()
 					if !next_loaded {
 						s.stall_started_ms = now
 						log.warnf(
@@ -155,6 +162,12 @@ mpv_handle_event :: proc(
 			}
 		}
 	case .PLAYBACK_RESTART:
+		if !s.started && s.stall_started_ms != 0 {
+			if wait_ms := sdl.GetTicks() - s.stall_started_ms; wait_ms >= 2000 {
+				log.warnf("player: initial buffering took %dms", wait_ms)
+			}
+			s.stall_started_ms = 0
+		}
 		s.started = true
 		if !loaded {
 			loaded = true

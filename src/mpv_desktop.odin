@@ -6,6 +6,7 @@ import sb "./sponsorblock"
 import yt "./youtube"
 import "core:c"
 import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:mem"
 import "core:os"
@@ -547,8 +548,8 @@ play_mpv_stream :: proc(
 	if kms {
 		fps := f64(stream.fps)
 		is_pq = stream.is_pq
-		// YouTube rounds 23.976 and 24.000 to integer 24; only probe <=25fps (or unknown).
-		if stream.fps <= 25 {
+		// YouTube rounds 23.976 and 24.000 to integer 24; 25fps is unambiguous.
+		if stream.fps <= 24 {
 			probed_fps, probed_pq := probe_stream(&sources)
 			if probed_fps > 0 {fps = probed_fps}
 			if probed_pq {is_pq = true}
@@ -557,6 +558,17 @@ play_mpv_stream :: proc(
 		mode_switched = is_pq || math.abs(target_hz - f64(disp_hz)) > 0.5
 		drm_mode = fmt.caprintf("%dx%d@%s", disp_w, disp_h, rate_label)
 		drm_mode_owned = true
+		log.infof(
+			"player: start %dx%d@%d client=%s drm=%s switch=%v pq=%v audio=%v",
+			stream.width,
+			stream.height,
+			stream.fps,
+			stream.client,
+			drm_mode,
+			mode_switched,
+			is_pq,
+			stream.audio_url != "",
+		)
 		run_chvt("7")
 		time.sleep(60 * time.Millisecond)
 	}
