@@ -74,7 +74,7 @@ run_android :: proc() {
 	if sdl.IsTV() {
 		_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
 	}
-	init_logging()
+	context.logger = init_logging()
 	defer close_logging()
 	_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 

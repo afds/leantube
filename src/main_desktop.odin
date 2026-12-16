@@ -7,7 +7,7 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 main :: proc() {
-	init_logging()
+	context.logger = init_logging()
 	defer close_logging()
 	if os.exists("app/fonts/Geist.ttf") {
 		app_directory = "app"

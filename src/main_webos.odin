@@ -77,7 +77,7 @@ main :: proc() {
 	_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
 	_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 	setup_logging()
-	init_logging()
+	context.logger = init_logging()
 	defer close_logging()
 	_ = os.remove(CONTROL_STATE)
 	if len(os.args) > 1 {

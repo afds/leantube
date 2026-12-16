@@ -238,7 +238,7 @@ default_runtime_log_path :: proc(allocator := context.temp_allocator) -> string 
 	return "/tmp/leantube.log"
 }
 
-init_logging :: proc() {
+init_logging :: proc() -> log.Logger {
 	level := parse_log_level()
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		// Odin's core:log writes natively to Android logcat via __android_log_write.
@@ -263,8 +263,8 @@ init_logging :: proc() {
 			level,
 		)
 	}
-	context.logger = app_logger
 	sdl.SetLogOutputFunction(sdl_log_callback, nil)
+	return app_logger
 }
 
 close_logging :: proc() {
