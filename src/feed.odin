@@ -45,8 +45,10 @@ clear_catalog :: proc(keep_channel: bool = false) {
 	if keep_channel {channel = catalog.channel; catalog.channel = {}}
 	model.catalog_destroy(&catalog)
 	catalog.channel = channel
-	if !keep_channel &&
-	   channel_avatar != nil {sdl.DestroyTexture(channel_avatar); channel_avatar = nil}
+	if !keep_channel {
+		channel_sub_waiting = false
+		if channel_avatar != nil {sdl.DestroyTexture(channel_avatar); channel_avatar = nil}
+	}
 }
 // A new feed starts at its first card, with no stale focus or notice.
 begin_feed :: proc() {
@@ -204,9 +206,14 @@ apply_catalog :: proc(result: ^Network_Result) {
 				result.catalog.channel.sorts = sorts
 			}
 		}
+		prev_sub := same_channel ? catalog.channel.subscribed : .Unknown
 		clear_catalog(same_channel)
 		model.channel_destroy(&catalog.channel)
 		catalog = result.catalog; result.catalog = {}
+		if same_channel && catalog.channel.subscribed == .Unknown {
+			catalog.channel.subscribed = prev_sub
+		}
+		if !same_channel {channel_sub_waiting = false}
 		if restore_selected >= 0 {
 			selected = clamp(restore_selected, 0, max(0, len(catalog.videos) - 1))
 			restore_selected = -1
@@ -219,6 +226,11 @@ apply_catalog :: proc(result: ^Network_Result) {
 	queue_catalog_images(first_cover)
 	catalog_revision += 1
 	notice = ""
-	if !result.append {library_focus_pending = true}
+	if !result.append {
+		library_focus_pending = true
+		if signed_in && catalog.channel.id != "" && catalog.channel.subscribed == .Unknown {
+			request_channel_subscription()
+		}
+	}
 	dirty = true
 }

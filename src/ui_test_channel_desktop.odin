@@ -98,4 +98,18 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	controls_pointer(renderer, tab0.x + tab0.width / 2, tab0.y + tab0.height / 2, false, false)
 	assert(!channel_focus, "mouse hover on channel tab must not enable D-pad focus")
 	clay.SetPointerState({-1, -1}, false)
+
+	// Subscribe button renders in the channel header when signed in and subscription state is known.
+	saved_signed := signed_in
+	defer {signed_in = saved_signed}
+	signed_in = true
+	catalog.channel.subscribed = .Unsubscribed
+	assert(render(renderer))
+	sub_btn := clay.GetElementData(clay.ID("channel-subscribe"))
+	assert(
+		sub_btn.found &&
+		sub_btn.boundingBox.width > 0 &&
+		sub_btn.boundingBox.x + sub_btn.boundingBox.width <= view_width,
+		"channel subscribe button must fit the display",
+	)
 }

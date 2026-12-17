@@ -27,6 +27,8 @@ Network_Request :: struct {
 		Login_Poll,
 		Card_Action,
 		Card_Membership,
+		Channel_Subscription,
+		Channel_Subscribe,
 		Watch_History,
 		Subtitles,
 	},
@@ -35,6 +37,7 @@ Network_Request :: struct {
 	history_start:  f64,
 	finished:       bool,
 	start_paused:   bool,
+	subscribe:      bool,
 	text:           string,
 	continuation:   string,
 	params, filter: string,
@@ -59,6 +62,8 @@ Network_Result :: struct {
 		Login_Error,
 		Card_Action,
 		Card_Membership,
+		Channel_Subscription,
+		Channel_Subscribe,
 		Subtitles,
 	},
 	page, playback: u32,
@@ -81,6 +86,7 @@ Network_Result :: struct {
 	auth_token:     Auth_Token,
 	account:        u32,
 	actions:        [dynamic]model.Card_Action,
+	subscribed:     model.Subscription_State,
 }
 network_requests: chan.Chan(Network_Request)
 network_results: chan.Chan(Network_Result)
@@ -265,6 +271,8 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 			#partial switch result.kind {
 			case .Card_Action, .Card_Membership:
 				apply_card_result(&result)
+			case .Channel_Subscription, .Channel_Subscribe:
+				apply_channel_subscription(&result)
 			case .Catalog:
 				apply_catalog(&result)
 			case .Cover, .Channel_Avatar:

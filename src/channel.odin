@@ -72,6 +72,7 @@ channel_focus: bool
 channel_cursor: int
 channel_sort_open: bool
 channel_sort_cursor: int
+channel_sub_waiting: bool
 
 browse_params, browse_filter: string
 restore_selected: int = -1
@@ -154,9 +155,61 @@ browse_go_forward :: proc() -> bool {
 	return step_browse_history(&browse_forward, &browse_history)
 }
 
+channel_subscribe_visible :: proc() -> bool {
+	return signed_in && catalog.channel.id != "" && catalog.channel.subscribed != .Unknown
+}
+
+@(private = "file")
+channel_subscribe_index :: proc() -> int {
+	return len(catalog.channel.tabs) + (len(catalog.channel.sorts) > 0 ? 1 : 0)
+}
+
 @(private = "file")
 channel_bar_count :: proc() -> int {
-	return len(catalog.channel.tabs) + (len(catalog.channel.sorts) > 0 ? 1 : 0)
+	return channel_subscribe_index() + (channel_subscribe_visible() ? 1 : 0)
+}
+
+request_channel_subscription :: proc() {
+	if !signed_in || catalog.channel.id == "" {return}
+	_ = submit_network(
+		{kind = .Channel_Subscription, page = page, text = strings.clone(catalog.channel.id)},
+	)
+}
+
+toggle_channel_subscription :: proc() {
+	if !channel_subscribe_visible() || channel_sub_waiting {return}
+	subscribe := catalog.channel.subscribed != .Subscribed
+	channel_sub_waiting = true
+	dirty = true
+	if !submit_network(
+		{
+			kind = .Channel_Subscribe,
+			page = page,
+			text = strings.clone(catalog.channel.id),
+			subscribe = subscribe,
+		},
+	) {
+		channel_sub_waiting = false
+		show_notice("Network unavailable")
+	}
+}
+
+apply_channel_subscription :: proc(result: ^Network_Result) {
+	if result.kind == .Channel_Subscribe {channel_sub_waiting = false}
+	if result.error != .None {
+		if result.kind == .Channel_Subscribe {
+			show_notice("Could not update subscription")
+		}
+		dirty = true
+		return
+	}
+	if result.subscribed != .Unknown {
+		catalog.channel.subscribed = result.subscribed
+		if result.kind == .Channel_Subscribe {
+			show_notice(result.subscribed == .Subscribed ? "Subscribed" : "Unsubscribed")
+		}
+	}
+	dirty = true
 }
 
 @(private = "file")
@@ -249,8 +302,11 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			if channel_cursor < len(catalog.channel.tabs) {
 				activate_channel_option(channel_cursor)
-			} else {
+			} else if len(catalog.channel.sorts) > 0 &&
+			   channel_cursor == len(catalog.channel.tabs) {
 				open_channel_sort()
+			} else if channel_subscribe_visible() && channel_cursor == channel_subscribe_index() {
+				toggle_channel_subscription()
 			}
 		case:
 			return false
@@ -297,6 +353,14 @@ channel_pointer :: proc(activate: bool) -> bool {
 			channel_cursor = len(catalog.channel.tabs)
 			channel_focus = false
 			open_channel_sort()
+		}
+		return true
+	}
+	if channel_subscribe_visible() && pointer_hit(clay.ID("channel-subscribe")) {
+		if activate {
+			rail_focus = false
+			channel_focus = false
+			toggle_channel_subscription()
 		}
 		return true
 	}
@@ -465,6 +529,52 @@ channel_sort_menu_layout :: proc() {
 	}
 }
 
+@(private = "file")
+channel_subscribe_button :: proc(compact: bool) {
+	if !channel_subscribe_visible() {return}
+	id := clay.ID("channel-subscribe")
+	focused :=
+		!touch_mode &&
+		channel_focus &&
+		!channel_sort_open &&
+		channel_cursor == channel_subscribe_index()
+	hovered := pointer_hovered(id)
+	subscribed := catalog.channel.subscribed == .Subscribed
+	ring := spacing(3)
+	height := scaled(compact ? 52 : 44) + 2 * f32(ring)
+	inner_bg :=
+		subscribed ? (hovered || focused ? COLOR_HOVER : COLOR_SURFACE) : (hovered && !focused ? COLOR_MUTED : COLOR_TEXT)
+	fg := subscribed ? COLOR_TEXT : COLOR_BACKGROUND
+	tint: ^clay.Color = subscribed ? nil : &TINT_DARK
+	if clay.UI(id)(
+	{
+		layout = {sizing = {height = clay.SizingFixed(height)}, padding = clay.PaddingAll(ring)},
+		backgroundColor = focused ? COLOR_TEXT : clay.Color{},
+		cornerRadius = clay.CornerRadiusAll(height / 2),
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {height = clay.SizingGrow({})},
+				padding = padding(18, 18, 0, 0),
+				childGap = spacing(8),
+				childAlignment = {x = .Center, y = .Center},
+			},
+			backgroundColor = inner_bg,
+			cornerRadius = clay.CornerRadiusAll(max(0, height / 2 - f32(ring))),
+		},
+		) {
+			if channel_sub_waiting {
+				icon(.Spinner, 20, tint)
+			} else if subscribed {
+				icon(.Check, 20, tint)
+			}
+			label(subscribed ? "Subscribed" : "Subscribe", .Small, fg)
+		}
+	}
+}
+
 channel_layout :: proc() {
 	channel := catalog.channel
 	if channel.title == "" {channel_sort_open = false; return}
@@ -528,6 +638,7 @@ channel_layout :: proc() {
 					label(channel.meta, compact ? .Caption : .Small, COLOR_MUTED)
 				}
 			}
+			channel_subscribe_button(compact)
 		}
 		if len(channel.tabs) > 0 || len(channel.sorts) > 0 {
 			if clay.UI()(

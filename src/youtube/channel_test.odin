@@ -122,3 +122,22 @@ web_search_byline_exposes_channel_navigation_without_duplicate_actions :: proc(t
 		testing.expect_value(t, catalog.videos[0].actions[0].target, "UC-example")
 	}
 }
+
+@(test)
+parse_channel_subscribed_reads_tv_subscribe_button_state :: proc(t: ^testing.T) {
+	sub, ok := parse_channel_subscribed(
+		`{"header":{"c4TabbedHeaderRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"subscribed":true,"channelId":"UC-example"}}}}}`,
+	)
+	testing.expect(t, ok)
+	testing.expect_value(t, sub, model.Subscription_State.Subscribed)
+
+	unsub, ok2 := parse_channel_subscribed(
+		`{"header":{"c4TabbedHeaderRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"subscribed":false,"channelId":"UC-example"}}}}}`,
+	)
+	testing.expect(t, ok2)
+	testing.expect_value(t, unsub, model.Subscription_State.Unsubscribed)
+
+	missing, ok3 := parse_channel_subscribed(`{"header":{}}`)
+	testing.expect(t, !ok3)
+	testing.expect_value(t, missing, model.Subscription_State.Unknown)
+}

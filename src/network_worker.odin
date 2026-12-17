@@ -191,7 +191,13 @@ network_main :: proc(_: ^thread.Thread) {
 					surface = avatar,
 				},
 			) {return}
-		case .Search, .Browse, .Card_Action, .Card_Membership, .Watch_History:
+		case .Search,
+		     .Browse,
+		     .Card_Action,
+		     .Card_Membership,
+		     .Channel_Subscription,
+		     .Channel_Subscribe,
+		     .Watch_History:
 			if request.kind == .Watch_History &&
 			   (request.account != session_account || session_auth.access_token == "") {continue}
 			if session_auth.access_token != "" && sdl.GetTicks() >= refresh_at {
@@ -232,6 +238,31 @@ network_main :: proc(_: ^thread.Thread) {
 					)
 				}
 				if error != .None {log.warnf("watch history update failed: %v", error)}
+				continue
+			}
+			if request.kind == .Channel_Subscription || request.kind == .Channel_Subscribe {
+				result := Network_Result {
+					kind = request.kind == .Channel_Subscription ? .Channel_Subscription : .Channel_Subscribe,
+					page = request.page,
+				}
+				if request.kind == .Channel_Subscription {
+					result.subscribed, result.error = yt.channel_subscribed(
+						&network_client,
+						request.text,
+						visitor_data,
+					)
+				} else {
+					result.error = yt.set_channel_subscribed(
+						&network_client,
+						request.text,
+						request.subscribe,
+						visitor_data,
+					)
+					if result.error == .None {
+						result.subscribed = request.subscribe ? .Subscribed : .Unsubscribed
+					}
+				}
+				if !post_network_result(result) {return}
 				continue
 			}
 			if request.kind == .Card_Action || request.kind == .Card_Membership {

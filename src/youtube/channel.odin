@@ -200,3 +200,76 @@ parse_channel :: proc(
 	catalog.continuation = browse_continuation(contents)
 	return
 }
+
+parse_channel_subscribed :: proc(data: string) -> (state: model.Subscription_State, ok: bool) {
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
+	if err != .None {return .Unknown, false}
+	if field(value, "error") != nil {return .Unknown, false}
+	button := find_node(value, "subscribeButtonRenderer")
+	if button == nil {return .Unknown, false}
+	subscribed, found := field(button, "subscribed").(json.Boolean)
+	if !found {return .Unknown, false}
+	return bool(subscribed) ? .Subscribed : .Unsubscribed, true
+}
+
+channel_subscribed :: proc(
+	client: ^http.Client,
+	id: string,
+	visitor_data: string = "",
+) -> (
+	model.Subscription_State,
+	Error,
+) {
+	if access_token == "" || !strings.has_prefix(id, "UC") {return .Unknown, .Unavailable}
+	request := struct {
+		ctx:      struct {
+			client: Client_Context,
+		} `json:"context"`,
+		browseId: string,
+	} {
+		ctx = {client = tv_client_context(visitor_data)},
+		browseId = id,
+	}
+	body, err := json.marshal(request)
+	if err != nil {return .Unknown, .Invalid_Response}
+	defer delete(body)
+	response, post_err := api_post(client, "browse", body, .TV)
+	if post_err != .None {return .Unknown, post_err}
+	defer delete(response.body)
+	state, ok := parse_channel_subscribed(string(response.body[:]))
+	if !ok {return .Unknown, .Invalid_Response}
+	return state, .None
+}
+
+set_channel_subscribed :: proc(
+	client: ^http.Client,
+	id: string,
+	subscribe: bool,
+	visitor_data: string = "",
+) -> Error {
+	if access_token == "" || !strings.has_prefix(id, "UC") {return .Unavailable}
+	request := struct {
+		ctx:        struct {
+			client: Client_Context,
+		} `json:"context"`,
+		channelIds: [1]string,
+	} {
+		ctx = {client = tv_client_context(visitor_data)},
+		channelIds = {id},
+	}
+	body, err := json.marshal(request)
+	if err != nil {return .Invalid_Response}
+	defer delete(body)
+	route := subscribe ? "subscription/subscribe" : "subscription/unsubscribe"
+	response, post_err := api_post(client, route, body, .TV)
+	if post_err != .None {return post_err}
+	defer delete(response.body)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, parse_err := parse_json(string(response.body[:]), &arena)
+	if parse_err != .None {return .Invalid_Response}
+	if field(value, "error") != nil {return .Unavailable}
+	return .None
+}

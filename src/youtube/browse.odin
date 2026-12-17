@@ -6,8 +6,7 @@ import "core:encoding/json"
 import "core:mem"
 import "core:strings"
 
-@(private = "file")
-tv_client_context :: proc(visitor_data: string) -> Client_Context {
+tv_client_context :: proc(visitor_data: string = "") -> Client_Context {
 	return {
 		clientName = "TVHTML5",
 		clientVersion = TV_VERSION,

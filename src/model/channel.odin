@@ -5,9 +5,16 @@ Channel_Option :: struct {
 	selected:             bool,
 }
 
+Subscription_State :: enum {
+	Unknown,
+	Unsubscribed,
+	Subscribed,
+}
+
 Channel :: struct {
 	id, title, meta, avatar_url: string,
 	tabs, sorts:                 [dynamic]Channel_Option,
+	subscribed:                  Subscription_State,
 }
 
 channel_options_destroy :: proc(options: ^[dynamic]Channel_Option) {
