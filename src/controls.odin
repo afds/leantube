@@ -1252,7 +1252,7 @@ player_action_pills :: proc(speed, quality: string) {
 			clay.ID("player-fullscreen"),
 			player_is_fullscreen() ? .Minimize : .Maximize,
 			.Fullscreen,
-			player_is_fullscreen(),
+			false,
 		)
 	}
 }
