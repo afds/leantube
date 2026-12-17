@@ -124,10 +124,48 @@ set_watch_later_menu_action :: proc(video: ^model.Video) {
 	card_menu_selected = 0
 }
 
+ensure_playlist_menu_actions :: proc(video: ^model.Video) {
+	if !signed_in || video.id == "" {return}
+	insert_at := 0
+	if len(card_menu_actions) > 0 &&
+	   card_menu_actions[0].kind == .Edit_Playlist &&
+	   card_menu_actions[0].target == "WL" {
+		insert_at = 1
+	}
+	has_playlists := false
+	for action in card_menu_actions {
+		if action.kind == .Playlists {has_playlists = true; break}
+	}
+	if !has_playlists {
+		if action, ok := yt.save_to_playlist_action(video.id); ok {
+			inject_at(&card_menu_actions, insert_at, action)
+			insert_at += 1
+		}
+	}
+	if strings.has_prefix(browse_id, "VL") {
+		playlist_id := strings.trim_prefix(browse_id, "VL")
+		if playlist_id != "" && playlist_id != "WL" && playlist_id != "LL" {
+			has_remove := false
+			for action in card_menu_actions {
+				if action.kind == .Edit_Playlist && action.remove && action.target == playlist_id {
+					has_remove = true
+					break
+				}
+			}
+			if !has_remove {
+				if action, ok := yt.remove_from_playlist_action(video.id, playlist_id); ok {
+					inject_at(&card_menu_actions, insert_at, action)
+				}
+			}
+		}
+	}
+}
+
 prepare_watch_later :: proc() {
 	video := card_action_video()
 	if video == nil || video.id == "" {return}
 	set_watch_later_menu_action(video)
+	ensure_playlist_menu_actions(video)
 	if video.watch_later != .Unknown || !signed_in {return}
 	card_menu_error = ""
 	card_menu_waiting = true

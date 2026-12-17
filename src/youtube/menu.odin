@@ -83,24 +83,29 @@ card_action :: proc(label: string, endpoint: json.Value) -> (action: model.Card_
 }
 
 // TV supports removal by video ID, as used by MediaServiceCore's PlaylistApiHelper.
-watch_later_action :: proc(
-	video_id: string,
-	state: model.Watch_Later_State = .Absent,
+save_to_playlist_action :: proc(video_id: string) -> (action: model.Card_Action, ok: bool) {
+	if !video_id_valid(video_id) {return}
+	request := Card_Request {
+		ctx = {
+			client = {clientName = "TVHTML5", clientVersion = TV_VERSION, hl = "en", gl = "US"},
+		},
+		video_ids = []string{video_id},
+	}
+	bytes, error := json.marshal(request)
+	if error != nil {return}
+	return {kind = .Playlists, label = strings.clone("Save to playlist"), payload = string(bytes)},
+		true
+}
+
+@(private = "file")
+playlist_edit_action :: proc(
+	video_id, playlist_id, label: string,
+	remove: bool,
 ) -> (
 	action: model.Card_Action,
 	ok: bool,
 ) {
-	if !video_id_valid(video_id) {return}
-	remove := state == .Present
-	label := remove ? "Remove from Watch later" : "Save to Watch later"
-	if state == .Unknown {label = "Watch later"}
-	action = {
-		kind   = .Edit_Playlist,
-		label  = strings.clone(label),
-		target = strings.clone("WL"),
-		remove = remove,
-	}
-	if state == .Unknown {return action, true}
+	if !video_id_valid(video_id) || playlist_id == "" {return}
 	request := struct {
 		ctx:         struct {
 			client: Client_Context,
@@ -115,7 +120,7 @@ watch_later_action :: proc(
 		ctx = {
 			client = {clientName = "TVHTML5", clientVersion = TV_VERSION, hl = "en", gl = "US"},
 		},
-		playlist_id = "WL",
+		playlist_id = playlist_id,
 		actions = {
 			{
 				action = remove ? "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" : "ACTION_ADD_VIDEO",
@@ -125,9 +130,49 @@ watch_later_action :: proc(
 		},
 	}
 	bytes, error := json.marshal(request)
-	if error != nil {model.card_action_destroy(&action); return}
-	action.payload = string(bytes)
-	return action, true
+	if error != nil {return}
+	return {
+			kind = .Edit_Playlist,
+			label = strings.clone(label),
+			target = strings.clone(playlist_id),
+			payload = string(bytes),
+			remove = remove,
+		},
+		true
+}
+
+remove_from_playlist_action :: proc(
+	video_id, playlist_id: string,
+) -> (
+	action: model.Card_Action,
+	ok: bool,
+) {
+	return playlist_edit_action(video_id, playlist_id, "Remove from playlist", true)
+}
+
+watch_later_action :: proc(
+	video_id: string,
+	state: model.Watch_Later_State = .Absent,
+) -> (
+	action: model.Card_Action,
+	ok: bool,
+) {
+	if !video_id_valid(video_id) {return}
+	if state == .Unknown {
+		return {
+				kind = .Edit_Playlist,
+				label = strings.clone("Watch later"),
+				target = strings.clone("WL"),
+			},
+			true
+	}
+	remove := state == .Present
+	return playlist_edit_action(
+		video_id,
+		"WL",
+		remove ? "Remove from Watch later" : "Save to Watch later",
+		remove,
+	)
 }
 
 // Read membership only where YouTube supplies it explicitly.
@@ -151,17 +196,10 @@ playlist_options :: proc(
 	[dynamic]model.Card_Action,
 	Error,
 ) {
-	if !video_id_valid(video_id) {return nil, .Invalid_Response}
-	request := Card_Request {
-		ctx = {
-			client = {clientName = "TVHTML5", clientVersion = TV_VERSION, hl = "en", gl = "US"},
-		},
-		video_ids = []string{video_id},
-	}
-	bytes, error := json.marshal(request)
-	if error != nil {return nil, .Invalid_Response}
-	defer delete(bytes)
-	return perform_card_action(client, {kind = .Playlists, payload = string(bytes)})
+	action, ok := save_to_playlist_action(video_id)
+	if !ok {return nil, .Invalid_Response}
+	defer model.card_action_destroy(&action)
+	return perform_card_action(client, action)
 }
 
 parse_card_actions :: proc(value: json.Value) -> (actions: [dynamic]model.Card_Action) {
