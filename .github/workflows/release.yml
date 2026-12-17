@@ -44,7 +44,7 @@ jobs:
                   merge-multiple: true
                   skip-decompress: true
 
-            - uses: hyperpuncher/release-notes@v1
+            - uses: hyperpuncher/actions/release-notes@v1
               id: notes
 
             - name: publish release
@@ -70,8 +70,9 @@ jobs:
 
     aur:
         needs: release
-        uses: ./.github/workflows/aur.yml
+        uses: hyperpuncher/actions/.github/workflows/publish-aur.yml@v1
         with:
             tag: ${{ github.ref_name }}
+            name: leantube
         secrets:
             AUR_KEY: ${{ secrets.AUR_KEY }}

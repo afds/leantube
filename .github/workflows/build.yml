@@ -151,38 +151,9 @@ jobs:
                   if-no-files-found: error
 
     aur-check:
-        runs-on: ubuntu-26.04
-        container: archlinux:base-devel
-        timeout-minutes: 20
-        defaults:
-            run:
-                shell: bash
-        steps:
-            - name: install package tools and dependencies
-              run: pacman -Syu --noconfirm --needed clang git jq just curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib namcap desktop-file-utils zstd
-
-            - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
-
-            - uses: laytan/setup-odin@v2
-              with:
-                  token: ${{ github.token }}
-                  release: dev-2026-12
-
-            - name: install Odin
-              run: |
-                  root=$(odin root)
-                  mv "${root%/}" /opt/odin
-                  chmod -R a+rX /opt/odin
-                  ln -s /opt/odin/odin /usr/local/bin/odin
-
-            - name: build and check AUR packages
-              run: |
-                  useradd --create-home builder
-                  chown -R builder:builder "$GITHUB_WORKSPACE"
-                  runuser -u builder -- just bundle
-                  runuser -u builder -- just test-packaging
+        uses: hyperpuncher/actions/.github/workflows/aur-check.yml@v1
+        with:
+            pacman_packages: jq curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib
 
     webos:
         runs-on: ubuntu-26.04-arm
