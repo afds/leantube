@@ -15,6 +15,7 @@ SUBTITLE_SHADOW :: [4]u8{0, 0, 0, 153}
 
 player_subtitles: [dynamic]yt.Subtitle_Track
 player_subtitle_index := -1
+player_subtitle_last_index := -1
 subtitle_cues: [dynamic]yt.Subtitle_Cue
 subtitle_generation: u32
 subtitle_last_cue := -1
@@ -25,6 +26,7 @@ clear_player_subtitles :: proc() {
 	yt.subtitle_cues_destroy(&subtitle_cues)
 	clear_subtitle_texture()
 	player_subtitle_index = -1
+	player_subtitle_last_index = -1
 	subtitle_generation += 1
 	subtitle_last_cue = -1
 	subtitle_bounds = {}
@@ -51,6 +53,7 @@ select_player_subtitle :: proc(index: int) {
 	}
 	if index == player_subtitle_index {return}
 	player_subtitle_index = index
+	player_subtitle_last_index = index
 	yt.subtitle_cues_destroy(&subtitle_cues)
 	subtitle_generation += 1
 	subtitle_last_cue = -1
@@ -68,6 +71,18 @@ select_player_subtitle :: proc(index: int) {
 		)
 	}
 	dirty = true
+}
+
+toggle_player_subtitles :: proc() -> bool {
+	if len(player_subtitles) == 0 {return false}
+	if player_subtitle_index >= 0 {
+		select_player_subtitle(-1)
+		return true
+	}
+	target := player_subtitle_last_index
+	if target < 0 || target >= len(player_subtitles) {target = 0}
+	select_player_subtitle(target)
+	return true
 }
 
 apply_subtitles_result :: proc(result: ^Network_Result) {

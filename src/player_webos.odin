@@ -246,6 +246,13 @@ player_pause :: proc(value: bool) -> bool {
 
 // Old BUFFERSTREAM rate changes flush the input and stall playback.
 player_rate_supported :: proc() -> bool {return !legacy_plane}
+player_frame_step :: proc(_: int) -> bool {return false}
+player_fullscreen_supported :: proc() -> bool {return false}
+player_is_fullscreen :: proc() -> bool {return false}
+player_toggle_fullscreen :: proc(_: ^sdl.Window) -> bool {return false}
+player_volume_supported :: proc() -> bool {return false}
+player_toggle_mute :: proc() -> (bool, bool) {return false, false}
+player_adjust_volume :: proc(_: int) -> (int, bool) {return 0, false}
 
 player_rate :: proc(value: f64) -> bool {
 	if !player_rate_supported() ||

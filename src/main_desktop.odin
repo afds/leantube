@@ -49,6 +49,8 @@ main :: proc() {
 		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
 		assert(string(sdl.GetCurrentVideoDriver()) == string(driver))
 		is_tv := os.exists(AMLOGIC_VPU_CARD)
+		desktop_is_tv = is_tv
+		desktop_fullscreen_available = !UI_SHOWCASE && !is_tv
 		allow_opus_audio = true
 		playback_limits = {
 			{codec = "vp9", width = 3840, height = 2160, fps = 60},
@@ -69,6 +71,7 @@ main :: proc() {
 			sdl.CreateWindowAndRenderer("LeanTube", win_w, win_h, win_flags, &window, &renderer),
 			string(sdl.GetError()),
 		)
+		desktop_window = window
 		when !UI_SHOWCASE {
 			_ = sdl.SetRenderVSync(renderer, 1)
 			if is_tv {_ = sdl.HideCursor()}
@@ -127,11 +130,7 @@ toggle_window_fullscreen :: proc(window: ^sdl.Window, ev: sdl.KeyboardEvent) -> 
 	if ev.mod & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) != {} {return false}
 	code := input_key(ev.raw, ev.key)
 	if code != sdl.K_F11 && (code != sdl.K_F || search_editing) {return false}
-	flags := sdl.GetWindowFlags(window)
-	if .RESIZABLE not_in flags {return false}
-	_ = sdl.SetWindowFullscreen(window, .FULLSCREEN not_in flags)
-	dirty = true
-	return true
+	return player_toggle_fullscreen(window)
 }
 
 run_desktop :: proc(renderer: ^sdl.Renderer) {

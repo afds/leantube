@@ -89,6 +89,10 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			controls_pointer(renderer, event.wheel.mouse_x, event.wheel.mouse_y, false, false)
 			wheel = event.wheel.y
 			if event.wheel.direction == .FLIPPED {wheel = -wheel}
+		} else if player_volume_supported() {
+			dy := event.wheel.y
+			if event.wheel.direction == .FLIPPED {dy = -dy}
+			if dy != 0 {adjust_player_volume_with_notice(dy > 0 ? 5 : -5)}
 		}
 	case .MOUSE_MOTION:
 		if event.motion.which == sdl.TOUCH_MOUSEID {return}
@@ -146,7 +150,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		if event.button.which == sdl.TOUCH_MOUSEID {return}
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
-			pointer_up(renderer, event.button.x, event.button.y)
+			pointer_up(renderer, event.button.x, event.button.y, event.button.clicks)
 		case sdl.BUTTON_MIDDLE:
 			stop_autoscroll()
 		}

@@ -135,7 +135,7 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		!clay.GetElementData(clay.ID("player-subtitles")).found,
 		"missing subtitles must stay hidden",
 	)
-	key(sdl.K_M)
+	key(sdl.K_MENU)
 	assert(!player_menu_open(), "single-quality stream must not open quality selector")
 
 	stream := yt.Stream {
@@ -268,8 +268,8 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	key(sdl.K_DOWN)
 	assert(player_focus == .Timeline)
 
-	// Open Quality menu via M key and pick 720p.
-	key(sdl.K_M)
+	// Open Quality menu via Menu key and pick 720p.
+	key(sdl.K_MENU)
 	assert(player_menu == .Quality && player_controls_visible())
 	snapshot(renderer, surface, "player-quality")
 	qmenu := clay.GetElementData(clay.ID("player-menu"))
@@ -285,6 +285,54 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!player_menu_open())
 	assert(stream_width == 1280 && stream_height == 720)
 	assert(player_quality_index == 2)
+
+	// Desktop click on video toggles play/pause; double-click toggles fullscreen without delay;
+	// fullscreen pill renders and toggles fullscreen.
+	saved_fs_avail, saved_fs := desktop_fullscreen_available, desktop_fullscreen
+	defer {desktop_fullscreen_available, desktop_fullscreen = saved_fs_avail, saved_fs}
+	desktop_fullscreen_available, desktop_fullscreen = true, false
+	assert(render(renderer))
+	fs_btn := clay.GetElementData(clay.ID("player-fullscreen"))
+	assert(
+		fs_btn.found && fs_btn.boundingBox.width > 0,
+		"desktop player must show fullscreen button",
+	)
+	pointer_down(
+		renderer,
+		fs_btn.boundingBox.x + fs_btn.boundingBox.width / 2,
+		fs_btn.boundingBox.y + fs_btn.boundingBox.height / 2,
+	)
+	pointer_up(
+		renderer,
+		fs_btn.boundingBox.x + fs_btn.boundingBox.width / 2,
+		fs_btn.boundingBox.y + fs_btn.boundingBox.height / 2,
+		1,
+	)
+	assert(desktop_fullscreen, "fullscreen button click must toggle fullscreen")
+	pointer_down(
+		renderer,
+		fs_btn.boundingBox.x + fs_btn.boundingBox.width / 2,
+		fs_btn.boundingBox.y + fs_btn.boundingBox.height / 2,
+	)
+	pointer_up(
+		renderer,
+		fs_btn.boundingBox.x + fs_btn.boundingBox.width / 2,
+		fs_btn.boundingBox.y + fs_btn.boundingBox.height / 2,
+		1,
+	)
+	assert(!desktop_fullscreen)
+
+	video_was_paused := paused
+	pointer_down(renderer, view_width / 2, view_height / 2)
+	pointer_up(renderer, view_width / 2, view_height / 2, 1)
+	assert(paused != video_was_paused, "single click on video must toggle play/pause")
+	pointer_down(renderer, view_width / 2, view_height / 2)
+	pointer_up(renderer, view_width / 2, view_height / 2, 2)
+	assert(
+		paused == video_was_paused && desktop_fullscreen,
+		"double click on video must restore play/pause and toggle fullscreen",
+	)
+	desktop_fullscreen = false
 
 	// Mouse clicks activate on release over the pressed control, cancel on drag-off,
 	// scope hover to the pressed control, and dismiss popups on mouse down.

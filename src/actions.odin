@@ -89,7 +89,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			selected = model.grid_move(selected, len(catalog.videos), 0, 1, grid_columns)
 		}
 	} else {
-		player_key(code)
+		player_key(code, window, mods)
 		return
 	}
 	dirty = true

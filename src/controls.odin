@@ -51,6 +51,7 @@ timeline_tip_shadow: clay.Color
 
 
 timeline_tooltip_buf: [160]u8
+player_toast_buf: [32]u8
 
 // Strong ease-out: cubic-bezier(0.23, 1, 0.32, 1).
 ease_out_strong :: proc(t: f32) -> f32 {
@@ -126,11 +127,13 @@ player_control_available :: proc(ctrl: Player_Menu) -> bool {
 		return len(player_subtitles) > 0
 	case .Quality:
 		return len(player_qualities) > 1
+	case .Fullscreen:
+		return player_fullscreen_supported()
 	}
 	return false
 }
 
-visible_player_controls :: proc(buf: ^[4]Player_Menu) -> []Player_Menu {
+visible_player_controls :: proc(buf: ^[len(PLAYER_CONTROLS)]Player_Menu) -> []Player_Menu {
 	n := 0
 	for ctrl in PLAYER_CONTROLS {
 		if player_control_available(ctrl) {
@@ -141,11 +144,61 @@ visible_player_controls :: proc(buf: ^[4]Player_Menu) -> []Player_Menu {
 	return buf[:n]
 }
 
-player_key :: proc(code: sdl.Keycode) {
+adjust_player_volume_with_notice :: proc(delta: int) {
+	vol, ok := player_adjust_volume(delta)
+	if !ok {return}
+	show_notice(fmt.bprintf(player_toast_buf[:], "Volume %d%%", vol))
+}
+
+@(private = "file")
+step_player_speed_with_notice :: proc(delta: int) {
+	if step_player_speed(delta) {
+		show_notice(fmt.bprintf(player_toast_buf[:], "Speed %g×", rate))
+	}
+	show_player_controls()
+	dirty = true
+}
+
+@(private = "file")
+open_quality_or_controls :: proc() {
+	if len(player_qualities) > 1 {
+		open_player_menu(.Quality)
+	} else {
+		player_focus = .Timeline
+		show_player_controls()
+		dirty = true
+	}
+}
+
+step_player_chapter :: proc(delta: int) -> bool {
+	if len(player_chapters) < 2 || delta == 0 {return false}
+	pos := shown_position()
+	cur, ch, ok := chapter_at(pos)
+	if !ok {return false}
+	if delta > 0 {
+		if cur + 1 >= len(player_chapters) {return false}
+		_ = seek_to(player_chapters[cur + 1].start_ms)
+		return true
+	}
+	if pos - ch.start_ms > 3000 {
+		_ = seek_to(ch.start_ms)
+	} else if cur > 0 {
+		_ = seek_to(player_chapters[cur - 1].start_ms)
+	} else {
+		_ = seek_to(0)
+	}
+	return true
+}
+
+player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {}) {
 	if player_menu_open() {
 		player_menu_key(code)
 		return
 	}
+	plain := mods & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) == {}
+	shifted := mods & sdl.KMOD_SHIFT != {}
+	chapter_mod :=
+		mods & (sdl.KMOD_SHIFT | sdl.KMOD_CTRL) != {} && mods & (sdl.KMOD_ALT | sdl.KMOD_GUI) == {}
 	switch code {
 	case sdl.K_MEDIA_PLAY_PAUSE:
 		_ = player_pause(!paused)
@@ -168,15 +221,93 @@ player_key :: proc(code: sdl.Keycode) {
 		show_player_controls()
 		dirty = true
 		return
-	case sdl.K_M, sdl.K_MENU, sdl.K_APPLICATION:
-		if len(player_qualities) > 1 {
-			open_player_menu(.Quality)
+	case sdl.K_MENU, sdl.K_APPLICATION:
+		open_quality_or_controls()
+		return
+	case sdl.K_M:
+		if plain && player_volume_supported() {
+			if muted, ok := player_toggle_mute(); ok {
+				show_notice(muted ? "Muted" : "Unmuted")
+			}
 		} else {
-			player_focus = .Timeline
-			show_player_controls()
-			dirty = true
+			open_quality_or_controls()
 		}
 		return
+	case sdl.K_J, sdl.K_L:
+		if plain && !shifted {
+			player_focus = .Timeline
+			queue_seek(code == sdl.K_L ? 10000 : -10000)
+			show_player_controls()
+			dirty = true
+			return
+		}
+	case sdl.K_K:
+		if plain && !shifted {
+			player_focus = .Timeline
+			_ = player_pause(!paused)
+			show_player_controls()
+			dirty = true
+			return
+		}
+	case sdl.K_LESS, sdl.K_GREATER:
+		if plain {
+			step_player_speed_with_notice(code == sdl.K_GREATER ? 1 : -1)
+			return
+		}
+	case sdl.K_COMMA, sdl.K_PERIOD:
+		if plain {
+			if shifted {
+				step_player_speed_with_notice(code == sdl.K_PERIOD ? 1 : -1)
+				return
+			}
+			if player_frame_step(code == sdl.K_PERIOD ? 1 : -1) {
+				show_player_controls()
+				dirty = true
+				return
+			}
+		}
+	case sdl.K_C:
+		if plain && !shifted {
+			if toggle_player_subtitles() {
+				show_notice(player_subtitle_index >= 0 ? "Subtitles on" : "Subtitles off")
+				show_player_controls()
+				dirty = true
+			}
+			return
+		}
+	case sdl.K_0 ..= sdl.K_9:
+		if plain && !shifted && duration_ms > 0 {
+			player_focus = .Timeline
+			_ = seek_to(duration_ms * f64(code - sdl.K_0) / 10.0)
+			show_player_controls()
+			dirty = true
+			return
+		}
+	case sdl.K_HOME:
+		if plain && !shifted {
+			player_focus = .Timeline
+			_ = seek_to(0)
+			show_player_controls()
+			dirty = true
+			return
+		}
+	case sdl.K_END:
+		if plain && !shifted && duration_ms > 0 {
+			player_focus = .Timeline
+			_ = seek_to(max(0, duration_ms - 1000))
+			show_player_controls()
+			dirty = true
+			return
+		}
+	case sdl.K_LEFT, sdl.K_RIGHT:
+		if chapter_mod {
+			if step_player_chapter(code == sdl.K_RIGHT ? 1 : -1) {
+				player_focus = .Timeline
+				show_player_controls()
+				dirty = true
+			}
+			return
+		}
 	}
 
 	if !loaded && (code == sdl.K_ESCAPE || code == sdl.K_AC_BACK) {
@@ -198,8 +329,12 @@ player_key :: proc(code: sdl.Keycode) {
 			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
 			show_player_controls()
 		case sdl.K_UP, sdl.K_DOWN:
-			player_focus = .Timeline
-			show_player_controls()
+			if player_volume_supported() {
+				adjust_player_volume_with_notice(code == sdl.K_UP ? 5 : -5)
+			} else {
+				player_focus = .Timeline
+				show_player_controls()
+			}
 		}
 		dirty = true
 		return
@@ -221,7 +356,7 @@ player_key :: proc(code: sdl.Keycode) {
 		case sdl.K_UP:
 			if player_channel_id != "" {player_focus = .Channel}
 		case sdl.K_DOWN:
-			buf: [4]Player_Menu
+			buf: [len(PLAYER_CONTROLS)]Player_Menu
 			ctrls := visible_player_controls(&buf)
 			if len(ctrls) > 0 {
 				player_focus = .Controls
@@ -231,7 +366,7 @@ player_key :: proc(code: sdl.Keycode) {
 			}
 		}
 	case .Controls:
-		buf: [4]Player_Menu
+		buf: [len(PLAYER_CONTROLS)]Player_Menu
 		ctrls := visible_player_controls(&buf)
 		if len(ctrls) == 0 {
 			player_focus = .Timeline
@@ -250,7 +385,11 @@ player_key :: proc(code: sdl.Keycode) {
 		case sdl.K_DOWN:
 			if !paused {hide_player_controls(); return}
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
-			open_player_menu(ctrls[cur])
+			if ctrls[cur] == .Fullscreen {
+				_ = player_toggle_fullscreen(window)
+			} else {
+				open_player_menu(ctrls[cur])
+			}
 		case sdl.K_SPACE:
 			_ = player_pause(!paused)
 		}
@@ -423,7 +562,7 @@ pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 	pointer_press = point
 }
 
-pointer_up :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+pointer_up :: proc(renderer: ^sdl.Renderer, x, y: f32, clicks: u8 = 1) {
 	if mouse_scrubbing {
 		mouse_scrubbing = false
 		point: clay.Vector2
@@ -445,7 +584,7 @@ pointer_up :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 	}
 	if pointer_press != nil {
 		defer pointer_press = nil
-		controls_pointer(renderer, x, y, false, true)
+		controls_pointer(renderer, x, y, false, true, clicks = clicks)
 		return
 	}
 	controls_pointer(renderer, x, y, false, false)
@@ -457,6 +596,7 @@ controls_pointer :: proc(
 	down, activate: bool,
 	right_click: bool = false,
 	immediate_card: bool = false,
+	clicks: u8 = 1,
 ) {
 	point: clay.Vector2
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
@@ -586,11 +726,21 @@ controls_pointer :: proc(
 		if pointer_hit(clay.ID("player-audio")) {open_player_menu(.Audio); return}
 		if pointer_hit(clay.ID("player-subtitles")) {open_player_menu(.Subtitles); return}
 		if pointer_hit(clay.ID("quality")) {open_player_menu(.Quality); return}
+		if pointer_hit(clay.ID("player-fullscreen")) {
+			_ = player_toggle_fullscreen(sdl.GetRenderWindow(renderer))
+			return
+		}
 		if pointer_press == nil && duration_ms > 0 && timeline_pointer_hit() {
 			if target, ok := timeline_point_target(point[0]); ok {
 				seek_to(target)
 				return
 			}
+		}
+		if !touch_mode &&
+		   pointer_outside(clay.ID("controls")) &&
+		   pointer_outside(clay.ID("player-header")) {
+			_ = player_pause(!paused)
+			if clicks >= 2 {_ = player_toggle_fullscreen(sdl.GetRenderWindow(renderer))}
 		}
 	}
 }
@@ -688,6 +838,7 @@ PLAYER_CONTROL_NAMES := [?]string {
 	"player-audio",
 	"player-subtitles",
 	"quality",
+	"player-fullscreen",
 }
 
 // Single pass for touch release: hit means press and release landed on the same control;
@@ -1095,6 +1246,14 @@ player_action_pills :: proc(speed, quality: string) {
 	}
 	if quality != "" {
 		player_text_pill(clay.ID("quality"), quality, .Quality, len(player_qualities) > 1, false)
+	}
+	if player_fullscreen_supported() {
+		player_icon_pill(
+			clay.ID("player-fullscreen"),
+			player_is_fullscreen() ? .Minimize : .Maximize,
+			.Fullscreen,
+			player_is_fullscreen(),
+		)
 	}
 }
 

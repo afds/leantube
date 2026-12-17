@@ -631,6 +631,8 @@ play_mpv_stream :: proc(
 		_ = mpv_set_option_string(mpv, "vo", "libmpv")
 		_ = mpv_set_option_string(mpv, "hwdec", "auto-safe")
 		_ = mpv_set_option_string(mpv, "video-timing-offset", "0")
+		_ = mpv_set_option_string(mpv, "volume", fmt.ctprintf("%d", player_volume))
+		if player_muted {_ = mpv_set_option_string(mpv, "mute", "yes")}
 	}
 
 	start_pos_ms := start_ms

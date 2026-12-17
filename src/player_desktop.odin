@@ -11,6 +11,12 @@ POINTER_CARD_HOLD :: false
 DESKTOP_PLAYER_RECOVERIES :: 2
 desktop_recoveries: int
 desktop_recovery_at: u64
+desktop_is_tv: bool
+desktop_window: ^sdl.Window
+desktop_fullscreen_available: bool
+desktop_fullscreen: bool
+player_muted: bool
+player_volume := 100
 
 start_text_input :: proc(window: ^sdl.Window) -> bool {return(
 		window == nil ||
@@ -39,6 +45,59 @@ player_seek :: proc(ms: f64) -> bool {
 		mpv_cmd(active_mpv, "seek", fmt.ctprintf("%.3f", ms / 1000.0), "absolute")
 	}
 	return true
+}
+player_frame_step :: proc(delta: int) -> bool {
+	if delta == 0 {return false}
+	if active_mpv != nil {
+		mpv_cmd(active_mpv, delta > 0 ? "frame-step" : "frame-back-step")
+	}
+	paused = true
+	return true
+}
+player_fullscreen_supported :: proc() -> bool {
+	return desktop_fullscreen_available
+}
+player_is_fullscreen :: proc() -> bool {
+	if desktop_window != nil {return .FULLSCREEN in sdl.GetWindowFlags(desktop_window)}
+	return desktop_fullscreen
+}
+player_toggle_fullscreen :: proc(window: ^sdl.Window) -> bool {
+	if !desktop_fullscreen_available {return false}
+	if window == nil {
+		desktop_fullscreen = !desktop_fullscreen
+		dirty = true
+		return true
+	}
+	flags := sdl.GetWindowFlags(window)
+	if .RESIZABLE not_in flags {return false}
+	next := .FULLSCREEN not_in flags
+	_ = sdl.SetWindowFullscreen(window, next)
+	desktop_fullscreen = next
+	dirty = true
+	return true
+}
+player_volume_supported :: proc() -> bool {
+	return !desktop_is_tv
+}
+player_toggle_mute :: proc() -> (muted: bool, ok: bool) {
+	if !player_volume_supported() {return false, false}
+	player_muted = !player_muted
+	if active_mpv != nil {
+		_ = mpv_set_property_string(active_mpv, "mute", player_muted ? "yes" : "no")
+	}
+	return player_muted, true
+}
+player_adjust_volume :: proc(delta: int) -> (volume: int, ok: bool) {
+	if !player_volume_supported() {return 0, false}
+	player_volume = clamp(player_volume + delta, 0, 100)
+	if delta > 0 && player_muted {
+		player_muted = false
+		if active_mpv != nil {_ = mpv_set_property_string(active_mpv, "mute", "no")}
+	}
+	if active_mpv != nil {
+		_ = mpv_set_property_string(active_mpv, "volume", fmt.ctprintf("%d", player_volume))
+	}
+	return player_volume, true
 }
 
 load_video :: proc(

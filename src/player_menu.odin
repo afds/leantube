@@ -14,6 +14,7 @@ Player_Menu :: enum {
 	Audio,
 	Subtitles,
 	Quality,
+	Fullscreen,
 }
 
 @(rodata)
@@ -21,14 +22,15 @@ PLAYER_SPEEDS := [7]f64{0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}
 @(rodata)
 PLAYER_SPEED_LABELS := [7]string{"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"}
 @(rodata)
-PLAYER_CONTROLS := [4]Player_Menu{.Speed, .Audio, .Subtitles, .Quality}
+PLAYER_CONTROLS := [5]Player_Menu{.Speed, .Audio, .Subtitles, .Quality, .Fullscreen}
 @(rodata)
 PLAYER_MENU_TITLES := [Player_Menu]string {
-	.None      = "",
-	.Speed     = "Speed",
-	.Audio     = "Audio",
-	.Subtitles = "Subtitles",
-	.Quality   = "Quality",
+	.None       = "",
+	.Speed      = "Speed",
+	.Audio      = "Audio",
+	.Subtitles  = "Subtitles",
+	.Quality    = "Quality",
+	.Fullscreen = "Fullscreen",
 }
 
 player_qualities: [dynamic]yt.Video_Quality
@@ -123,6 +125,17 @@ chapter_at :: proc(pos_ms: f64) -> (index: int, chapter: yt.Chapter, ok: bool) {
 	return idx, player_chapters[idx], true
 }
 
+step_player_speed :: proc(delta: int) -> bool {
+	if !player_rate_supported() || delta == 0 {return false}
+	idx := clamp(player_speed_index(rate) + delta, 0, len(PLAYER_SPEEDS) - 1)
+	next := PLAYER_SPEEDS[idx]
+	if next == rate {return false}
+	if !player_rate(next) {return false}
+	rate = next
+	dirty = true
+	return true
+}
+
 player_speed_index :: proc(value: f64) -> int {
 	best := 2
 	best_diff := math.abs(value - PLAYER_SPEEDS[2])
@@ -137,7 +150,7 @@ player_speed_index :: proc(value: f64) -> int {
 
 player_menu_count :: proc(menu: Player_Menu = player_menu) -> int {
 	switch menu {
-	case .None:
+	case .None, .Fullscreen:
 		return 0
 	case .Speed:
 		return len(PLAYER_SPEEDS)
@@ -153,7 +166,7 @@ player_menu_count :: proc(menu: Player_Menu = player_menu) -> int {
 
 player_menu_active_index :: proc(menu: Player_Menu = player_menu) -> int {
 	switch menu {
-	case .None:
+	case .None, .Fullscreen:
 		return -1
 	case .Speed:
 		return player_speed_index(rate)
@@ -169,7 +182,7 @@ player_menu_active_index :: proc(menu: Player_Menu = player_menu) -> int {
 
 open_player_menu :: proc(menu: Player_Menu) {
 	switch menu {
-	case .None:
+	case .None, .Fullscreen:
 		return
 	case .Speed:
 		if !player_rate_supported() {return}
@@ -254,7 +267,7 @@ select_player_menu_item :: proc(index: int, renderer: ^sdl.Renderer = nil) {
 		return
 	}
 	switch menu {
-	case .None:
+	case .None, .Fullscreen:
 	case .Speed:
 		next := PLAYER_SPEEDS[index]
 		if next != rate && player_rate(next) {rate = next}
@@ -352,7 +365,7 @@ player_menu_pointer :: proc(renderer: ^sdl.Renderer, activate: bool) {
 @(private = "file")
 player_menu_row_info :: proc(menu: Player_Menu, i: int) -> (text, badge: string) {
 	switch menu {
-	case .None:
+	case .None, .Fullscreen:
 	case .Speed:
 		return PLAYER_SPEED_LABELS[i], PLAYER_SPEEDS[i] == 1 ? "Normal" : ""
 	case .Audio:

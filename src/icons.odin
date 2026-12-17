@@ -30,6 +30,8 @@ Icon :: enum {
 	Chevron_Up,
 	Chevron_Down,
 	Move_Vertical,
+	Maximize,
+	Minimize,
 }
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
@@ -55,6 +57,8 @@ ICON_DATA :: [Icon][]u8 {
 	.Chevron_Up        = #load("../app/icons/chevron-up.svg"),
 	.Chevron_Down      = #load("../app/icons/chevron-down.svg"),
 	.Move_Vertical     = #load("../app/icons/move-vertical.svg"),
+	.Maximize          = #load("../app/icons/maximize.svg"),
+	.Minimize          = #load("../app/icons/minimize.svg"),
 }
 
 
