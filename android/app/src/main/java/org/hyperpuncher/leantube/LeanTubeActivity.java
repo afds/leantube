@@ -96,6 +96,8 @@ public class LeanTubeActivity extends SDLActivity {
 	private SurfaceView videoSurface;
 	private ExoPlayer exoPlayer;
 	@Nullable private ExecutorService httpExecutor;
+	@Nullable private ChunkedHttpDataSource.Factory videoChunkFactory;
+	@Nullable private ChunkedHttpDataSource.Factory audioChunkFactory;
 	@Nullable private ProgressiveMediaSource.Factory videoSourceFactory;
 	@Nullable private ProgressiveMediaSource.Factory audioSourceFactory;
 	private long bufferingStartedAtMs;
@@ -441,20 +443,18 @@ public class LeanTubeActivity extends SDLActivity {
 		} else {
 			Log.i(TAG, "ExoPlayer HTTP transport=DefaultHttpDataSource(TCP)");
 		}
-		videoSourceFactory = new ProgressiveMediaSource.Factory(
-			new ChunkedHttpDataSource.Factory(
-				primaryFactory,
-				fallbackFactory,
-				ChunkedHttpDataSource.VIDEO_CHUNK_BYTES
-			)
+		videoChunkFactory = new ChunkedHttpDataSource.Factory(
+			primaryFactory,
+			fallbackFactory,
+			ChunkedHttpDataSource.VIDEO_CHUNK_BYTES
 		);
-		audioSourceFactory = new ProgressiveMediaSource.Factory(
-			new ChunkedHttpDataSource.Factory(
-				primaryFactory,
-				fallbackFactory,
-				ChunkedHttpDataSource.AUDIO_CHUNK_BYTES
-			)
+		audioChunkFactory = new ChunkedHttpDataSource.Factory(
+			primaryFactory,
+			fallbackFactory,
+			ChunkedHttpDataSource.AUDIO_CHUNK_BYTES
 		);
+		videoSourceFactory = new ProgressiveMediaSource.Factory(videoChunkFactory);
+		audioSourceFactory = new ProgressiveMediaSource.Factory(audioChunkFactory);
 	}
 
 	@RequiresExtension(extension = Build.VERSION_CODES.S, version = 7)
@@ -592,6 +592,7 @@ public class LeanTubeActivity extends SDLActivity {
 	public void playerLoad(
 		final String videoUrl,
 		final String audioUrl,
+		@Nullable final String userAgent,
 		final long positionMs,
 		final boolean startPaused,
 		final float rate,
@@ -621,6 +622,8 @@ public class LeanTubeActivity extends SDLActivity {
 
 			bufferingStartedAtMs = SystemClock.elapsedRealtime();
 			ensureMediaSourceFactories();
+			videoChunkFactory.setUserAgent(userAgent);
+			audioChunkFactory.setUserAgent(userAgent);
 
 			MediaSource videoSource = videoSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 			MediaSource finalSource;

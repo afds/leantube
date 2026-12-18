@@ -147,11 +147,13 @@ load_video :: proc(
 	start := max(position_ms, sb.skip_target(sponsor_segments[:], position_ms, duration_ms))
 	if start > position_ms {sb.mark_skipped(sponsor_segments[:], position_ms, start)}
 	if duration_ms > 0 && start >= duration_ms {return_to_grid = true; return}
+	ua := yt.stream_user_agent(stream.client)
 	player_reader = reader.open(
 		stream.url,
 		stream.audio_url,
 		{
 			mode = "curl-auto",
+			user_agent = ua,
 			decoder_preroll = true,
 			start = start / 1000,
 			end = player_read_end(start),

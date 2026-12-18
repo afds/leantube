@@ -39,7 +39,7 @@ MPV_Stream_CB_Info :: struct {
 MPV_Stream_Sources :: struct {
 	video_url: string,
 	audio_url: string,
-	ua:        cstring,
+	ua:        string,
 	forbidden: bool,
 }
 
@@ -143,7 +143,7 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 	s.label = label
 	s.reader = {
 		url                    = strings.clone(target),
-		user_agent             = sources.ua != nil ? string(sources.ua) : "leantube",
+		user_agent             = sources.ua,
 		block                  = block,
 		timeout_ms             = http.RANGE_TIMEOUT_MS,
 		low_speed_limit        = http.RANGE_LOW_SPEED_LIMIT,

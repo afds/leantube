@@ -527,17 +527,11 @@ play_mpv_stream :: proc(
 	final_ms = start_ms
 	kms := os.exists(AMLOGIC_VPU_CARD)
 
-	ua_cstr: cstring
-	if stream.client == "android" {
-		ua_cstr = yt.ANDROID_AGENT
-	} else if stream.client == "visionos" {
-		ua_cstr = yt.VISIONOS_AGENT
-	}
 	// Sources must outlive mpv_terminate_destroy so close_fn finishes first.
 	sources := MPV_Stream_Sources {
 		video_url = stream.url,
 		audio_url = stream.audio_url,
-		ua        = ua_cstr,
+		ua        = yt.stream_user_agent(stream.client),
 	}
 
 	disp_w, disp_h, disp_scale, disp_hz := display_native_size()

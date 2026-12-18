@@ -46,6 +46,7 @@ final class ChunkedHttpDataSource implements DataSource {
 		private final HttpDataSource.Factory primaryFactory;
 		@Nullable private final HttpDataSource.Factory fallbackFactory;
 		private final int chunkBytes;
+		@Nullable private volatile String userAgent;
 
 		Factory(
 			HttpDataSource.Factory primaryFactory,
@@ -57,9 +58,13 @@ final class ChunkedHttpDataSource implements DataSource {
 			this.chunkBytes = Math.max(INITIAL_CHUNK_BYTES, chunkBytes);
 		}
 
+		void setUserAgent(@Nullable String userAgent) {
+			this.userAgent = userAgent;
+		}
+
 		@Override
 		public DataSource createDataSource() {
-			return new ChunkedHttpDataSource(primaryFactory, fallbackFactory, chunkBytes);
+			return new ChunkedHttpDataSource(primaryFactory, fallbackFactory, chunkBytes, userAgent);
 		}
 	}
 
@@ -72,6 +77,7 @@ final class ChunkedHttpDataSource implements DataSource {
 	private int slowPrimaryChunks;
 
 	private final int chunkBytes;
+	private final Map<String, String> requestHeaders;
 	private final byte[] chunkBuf;
 	private long chunkBase;
 	private int chunkLen;
@@ -91,11 +97,15 @@ final class ChunkedHttpDataSource implements DataSource {
 	private ChunkedHttpDataSource(
 		HttpDataSource.Factory primaryFactory,
 		@Nullable HttpDataSource.Factory fallbackFactory,
-		int chunkBytes
+		int chunkBytes,
+		@Nullable String userAgent
 	) {
 		this.primaryFactory = primaryFactory;
 		this.fallbackFactory = fallbackFactory;
 		this.chunkBytes = chunkBytes;
+		this.requestHeaders = userAgent != null && !userAgent.isEmpty()
+			? Collections.singletonMap("User-Agent", userAgent)
+			: Collections.emptyMap();
 		this.chunkBuf = new byte[chunkBytes];
 	}
 
@@ -250,11 +260,14 @@ final class ChunkedHttpDataSource implements DataSource {
 			boolean fallbackNow = tryFallback && fallbackFactory != null;
 			HttpDataSource upstream = getUpstream(fallbackNow);
 
-			DataSpec chunkSpec = originalSpec.buildUpon()
+			DataSpec.Builder specBuilder = originalSpec.buildUpon()
 				.setUri(targetUri)
 				.setPosition(position)
-				.setLength(wantBytes)
-				.build();
+				.setLength(wantBytes);
+			if (!requestHeaders.isEmpty()) {
+				specBuilder.setHttpRequestHeaders(requestHeaders);
+			}
+			DataSpec chunkSpec = specBuilder.build();
 
 			long startedAtMs = SystemClock.elapsedRealtime();
 			try {

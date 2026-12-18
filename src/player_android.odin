@@ -97,7 +97,7 @@ init_android_player_bridge :: proc(env: ^android.JNIEnv) -> bool {
 	mid_player_load = env->GetMethodID(
 		cls,
 		"playerLoad",
-		"(Ljava/lang/String;Ljava/lang/String;JZFJ)V",
+		"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZFJ)V",
 	)
 	mid_player_stop = env->GetMethodID(cls, "playerStop", "()V")
 	mid_player_pause = env->GetMethodID(cls, "playerSetPaused", "(Z)V")
@@ -266,9 +266,19 @@ load_video :: proc(
 	}
 	defer if j_audio != nil {env->DeleteLocalRef(j_audio)}
 
-	args := [6]android.jvalue {
+	j_ua: android.jstring
+	if ua := yt.stream_user_agent(stream.client); ua != "" {
+		ua_cstr := strings.clone_to_cstring(ua)
+		defer delete(ua_cstr)
+		j_ua = env->NewStringUTF(ua_cstr)
+		if env->ExceptionCheck() != 0 {env->ExceptionClear(); j_ua = nil}
+	}
+	defer if j_ua != nil {env->DeleteLocalRef(j_ua)}
+
+	args := [7]android.jvalue {
 		{l = j_video},
 		{l = j_audio},
+		{l = j_ua},
 		{j = android.jlong(start_ms)},
 		{z = start_paused ? 1 : 0},
 		{f = android.jfloat(rate)},
