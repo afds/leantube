@@ -85,8 +85,25 @@ stream_destroy :: proc(stream: ^Stream) {
 WEB_VERSION :: "2.20260708.00.00"
 ANDROID_VERSION :: "21.26.364"
 ANDROID_AGENT :: "com.google.android.youtube/" + ANDROID_VERSION + " (Linux; U; Android 11) gzip"
+ANDROID_VR_VERSION :: "1.65.10"
+ANDROID_VR_AGENT ::
+	"com.google.android.apps.youtube.vr.oculus/" +
+	ANDROID_VR_VERSION +
+	" (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 VISIONOS_VERSION :: "1.02"
 VISIONOS_AGENT :: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+stream_user_agent :: proc(client: string) -> string {
+	switch client {
+	case "android":
+		return ANDROID_AGENT
+	case "android_vr":
+		return ANDROID_VR_AGENT
+	case "visionos":
+		return VISIONOS_AGENT
+	}
+	return ""
+}
 TV_VERSION :: "7.20260707.07.00"
 TV_AGENT :: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"
 Profile :: enum {
@@ -94,6 +111,7 @@ Profile :: enum {
 	TV,
 	History,
 	Android,
+	Android_VR,
 	VisionOS,
 }
 
@@ -488,6 +506,14 @@ api_post :: proc(
 			"X-YouTube-Client-Version: " + ANDROID_VERSION,
 			"User-Agent: " + ANDROID_AGENT,
 		}
+	case .Android_VR:
+		headers = {
+			"Content-Type: application/json",
+			"Origin: https://www.youtube.com",
+			"X-YouTube-Client-Name: 28",
+			"X-YouTube-Client-Version: " + ANDROID_VR_VERSION,
+			"User-Agent: " + ANDROID_VR_AGENT,
+		}
 	case .VisionOS:
 		headers = {
 			"Content-Type: application/json",
@@ -641,17 +667,19 @@ resolve :: proc(
 	if !video_id_valid(id) {return {}, .Invalid_Response}
 	if stop_when != nil && stop_when() {return {}, .Unavailable}
 	if visitor_data != "" {
-		stream, error := request(
-			client,
-			id,
-			.VisionOS,
-			visitor_data,
-			limits,
-			max_height,
-			allow_opus,
-		)
-		if error == .None {return stream, error}
-		if stop_when != nil && stop_when() {return {}, .Unavailable}
+		for profile in ([2]Profile{.VisionOS, .Android_VR}) {
+			stream, error := request(
+				client,
+				id,
+				profile,
+				visitor_data,
+				limits,
+				max_height,
+				allow_opus,
+			)
+			if error == .None {return stream, error}
+			if stop_when != nil && stop_when() {return {}, .Unavailable}
+		}
 	}
 	return request(client, id, .Android, "", limits, max_height, allow_opus)
 }
@@ -678,7 +706,22 @@ player_request :: proc(
 		osName            = "Android",
 		osVersion         = "11",
 	}
-	if profile == .VisionOS {
+	#partial switch profile {
+	case .Android_VR:
+		profile_context = {
+			clientName        = "ANDROID_VR",
+			clientVersion     = ANDROID_VR_VERSION,
+			hl                = "en",
+			gl                = "US",
+			deviceMake        = "Oculus",
+			deviceModel       = "Quest 3",
+			androidSdkVersion = 32,
+			userAgent         = ANDROID_VR_AGENT,
+			osName            = "Android",
+			osVersion         = "12L",
+			visitorData       = visitor_data,
+		}
+	case .VisionOS:
 		profile_context = {
 			clientName    = "VISIONOS",
 			clientVersion = VISIONOS_VERSION,
@@ -713,7 +756,14 @@ player_request :: proc(
 	defer delete(response.body)
 	stream, parse_error := parse_player(string(response.body[:]), limits, max_height, allow_opus)
 	if parse_error == .None {
-		stream.client = profile == .VisionOS ? "visionos" : "android"
+		#partial switch profile {
+		case .VisionOS:
+			stream.client = "visionos"
+		case .Android_VR:
+			stream.client = "android_vr"
+		case:
+			stream.client = "android"
+		}
 	}
 	return stream, parse_error
 }

@@ -24,7 +24,7 @@ fake_player :: proc(
 ) {
 	assert(id == "C5WDBA2i9nE")
 	append(&player_calls, profile)
-	if profile == .VisionOS {
+	if profile == .VisionOS || profile == .Android_VR {
 		assert(visitor == "test-session")
 		if cancel_after_profile {cancel_player = true}
 		if profile_failure != .None {return {}, profile_failure}
@@ -46,8 +46,11 @@ resolver_tries_the_alternate_profile_when_direct_sources_are_unavailable :: proc
 		testing.expect_value(t, error, .None)
 		testing.expect_value(t, strings.has_suffix(stream.url, "video.webm"), failure == .None)
 		testing.expect_value(t, player_calls[0], .VisionOS)
-		testing.expect_value(t, len(player_calls), failure == .None ? 1 : 2)
-		if failure != .None {testing.expect_value(t, player_calls[1], .Android)}
+		testing.expect_value(t, len(player_calls), failure == .None ? 1 : 3)
+		if failure != .None {
+			testing.expect_value(t, player_calls[1], .Android_VR)
+			testing.expect_value(t, player_calls[2], .Android)
+		}
 	}
 	clear(&player_calls)
 	stream, error := resolve(nil, "C5WDBA2i9nE", request = fake_player)
