@@ -39,7 +39,7 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 [group('dev')]
-test-unit: host-clay
+test-unit: host-clay (dir "build")
 	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Check TLS safety and request recovery against a real local HTTPS server.
@@ -51,6 +51,10 @@ test-http:
 [group('dev')]
 test-reader-http:
 	bun tests/playback/http-retry.ts
+
+[private]
+@dir path:
+	mkdir -p {{quote(path)}}
 
 # Build the ARM64 Clay archive when running on an ARM64 Linux host.
 [private]
@@ -77,22 +81,19 @@ test-player:
 
 # Test the real UI offscreen at TV sizes, without PNG export.
 [group('dev')]
-test-ui: host-clay
-	mkdir -p build/ui-test
+test-ui: host-clay (dir "build/ui-test")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -out:build/ui-test/leantube
 	./build/ui-test/leantube 1080p
 
 # Run the same UI tests and save size-prefixed images in build/ui-test.
 [group('dev')]
-screenshots: host-clay
-	mkdir -p build/ui-test
+screenshots: host-clay (dir "build/ui-test")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -define:UI_SCREENSHOTS=true -out:build/ui-test/leantube
 	pids=(); for size in 720p 1080p 1440p 4k; do ./build/ui-test/leantube "$size" & pids+=($!); done; for pid in "${pids[@]}"; do wait "$pid"; done
 
 # Render showcase screenshots from scripts/showcase.json into .github/screenshots.
 [group('dev')]
-showcase *args: host-clay
-	mkdir -p build/showcase
+showcase *args: host-clay (dir "build/showcase")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true -out:build/showcase/leantube
 	bun scripts/showcase.ts {{args}}
 
@@ -143,8 +144,7 @@ test-tv-http:
 
 # Rebuild the vendored x86_64 Linux Clay static archive when clay.h changes.
 [group('build')]
-clay:
-	mkdir -p build vendor/clay/linux
+clay: (dir "build") (dir "vendor/clay/linux")
 	cc -std=c99 -march=x86-64 -mtune=generic -fPIC -O3 -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o build/clay.o
 	ar rcs vendor/clay/linux/clay.a build/clay.o
 
@@ -182,8 +182,7 @@ setup-android:
 
 # Build the same reader against host libraries to isolate device/library differences.
 [group('bench')]
-bench-host:
-	mkdir -p build/playback-bench
+bench-host: (dir "build/playback-bench")
 	odin build tests/playback/host -o:speed -out:build/playback-bench/reader-host
 
 # Build the app with explicit playback test entry points.
@@ -245,12 +244,12 @@ release part:
 
 # Check live search, cover download, resolution, and CDN access locally.
 [group('dev')]
-test-youtube:
+test-youtube: (dir "build")
 	odin run tests/youtube -out:build/youtube-check
 
 # Save private playback inputs on the host. No TV access.
 [group('bench')]
-bench-resolve id_file output_file:
+bench-resolve id_file output_file: (dir "build")
 	odin run tests/playback/resolve -out:build/playback-resolve -- {{quote(id_file)}} {{quote(output_file)}}
 
 # Build a host reference or compare a captured picture. No TV access.
@@ -260,7 +259,7 @@ bench-reference *args:
 
 # Check real Linus Tech Tips sponsor segments locally, without playback.
 [group('dev')]
-test-sponsorblock:
+test-sponsorblock: (dir "build")
 	odin run tests/sponsorblock -out:build/sponsorblock-check
 
 # Fast code-only deployment. Use install after asset or library changes.
