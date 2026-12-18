@@ -62,12 +62,11 @@ read -r -a libs <<<"$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
 # Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
 objects=()
 for source in src/native/bridge.c src/native/clay.c src/native/webos-shell-protocol.c \
-	src/native/foreign.c "$work/text-protocol.c" "$work/webos-foreign-protocol.c" \
-	vendor/qrcodegen/qrcodegen.c; do
+	src/native/foreign.c "$work/text-protocol.c" "$work/webos-foreign-protocol.c"; do
 	name=${source##*/}
 	object="$work/${name%.c}.o"
 	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" \
-		-Isrc/native -I"$work" -Ivendor/clay -Ivendor/qrcodegen -o "$object"
+		-Isrc/native -I"$work" -Ivendor/clay -o "$object"
 	objects+=("$object")
 done
 prefix="$WEBOS_PLATFORM/reader-ffmpeg"
@@ -109,6 +108,7 @@ for library in libavformat.so.63 libavcodec.so.63 libavutil.so.61; do
 	cp -L "$prefix/lib/$library" "$stage/lib/$library"
 done
 cp "$prefix/share/licenses/FFmpeg.txt" "$stage/licenses/FFmpeg.txt"
+cp vendor/qr/LICENSE "$stage/licenses/qr.txt"
 if [[ $mode != dev ]]; then
 	"$WEBOS_SDK/bin/arm-webos-linux-gnueabi-strip" --strip-unneeded \
 		"$stage/$app_main" "$stage/lib/libplayerAPIs_C.so" "$stage/lib/libstdc++.so.6"

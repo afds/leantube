@@ -13,5 +13,5 @@ tar --zstd -cf "$out" \
 	LICENSE \
 	app/fonts/OFL.txt \
 	app/icons/LICENSE \
-	app/licenses/qrcodegen.txt \
+	vendor/qr/LICENSE \
 	vendor/clay/LICENSE.md

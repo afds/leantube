@@ -64,7 +64,7 @@ cp -a "$topdir/stage/." "%{buildroot}/"
 %license /usr/share/licenses/leantube/LICENSE
 %license /usr/share/licenses/leantube/fonts.txt
 %license /usr/share/licenses/leantube/icons.txt
-%license /usr/share/licenses/leantube/qrcodegen.txt
+%license /usr/share/licenses/leantube/qr.txt
 %license /usr/share/licenses/leantube/clay.txt
 EOF
 

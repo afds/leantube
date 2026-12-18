@@ -29,8 +29,8 @@ The Lucide icons use the license in icons/LICENSE.
 LeanTube uses SponsorBlock data from https://sponsor.ajay.app/ under
 CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/.
 
-QR Code generation uses Project Nayuki's qrcodegen under the MIT License.
-See qrcodegen.txt.
+QR Code generation uses qr (ported from Project Nayuki's qrcodegen) under the MIT License.
+See qr.txt.
 
 Native playback uses the Starfish C interface from SS4S
 by Mariotaku, revision dfba721b85420ccabf91dac65be73984bf1865f9,

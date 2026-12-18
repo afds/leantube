@@ -1,6 +1,7 @@
 package main
 
 import clay "../vendor/clay"
+import qr "../vendor/qr"
 import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
@@ -146,31 +147,17 @@ account_initial_name :: proc(name: string) -> string {
 ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
 	if login_qr != nil {return true}
 	if login_code == "" || login_url == "" {return false}
-	payload := fmt.caprintf(
+	payload := fmt.tprintf(
 		strings.contains(login_url, "?") ? "%s&user_code=%s" : "%s?user_code=%s",
 		login_url,
 		login_code,
 	)
-	defer delete(payload)
-	qr: QR_Buffer
-	size := int(qr_encode(payload, &qr))
-	if size <= 0 {return false}
+	code, temp: [qr.BUFFER_LEN_MAX]u8
+	if !qr.encode_text(payload, temp[:], code[:], .Medium) {return false}
 	// Store one pixel per module. SDL scales the QR with nearest sampling.
-	modules := size + 8
-	pixels := make([][4]u8, modules * modules)
-	defer delete(pixels)
-	for y in 0 ..< modules {
-		for x in 0 ..< modules {
-			black :=
-				x >= 4 &&
-				y >= 4 &&
-				x < 4 + size &&
-				y < 4 + size &&
-				qr_module(&qr, i32(x - 4), i32(y - 4))
-			value := u8(black ? 0 : 255)
-			pixels[y * modules + x] = {value, value, value, 255}
-		}
-	}
+	modules := qr.pixel_dimension(code[:])
+	pixels := make([][4]u8, modules * modules, context.temp_allocator)
+	qr.write_rgba(code[:], pixels)
 	surface := sdl.CreateSurfaceFrom(
 		i32(modules),
 		i32(modules),

@@ -104,7 +104,7 @@ build_abi() {
 		"${abi_odin_flags[@]}" \
 		-define:APP_ID="$app_id" \
 		-define:APP_VERSION="$app_version" \
-		-extra-linker-flags:"-L$lib_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lclay -lqrcodegen -llog -landroid" \
+		-extra-linker-flags:"-L$lib_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lclay -llog -landroid" \
 		-out:"$out_abi/libmain.so"
 	if [[ "$mode" == release ]]; then
 		"$ANDROID_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$out_abi/libmain.so"

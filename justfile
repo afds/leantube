@@ -18,7 +18,7 @@ default:
 
 # Type-check Linux desktop, UI tests, TV entry points, and shared code.
 [group('dev')]
-check: host-qr
+check: host-clay
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true
@@ -39,7 +39,7 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 [group('dev')]
-test-unit: host-qr
+test-unit: host-clay
 	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Check TLS safety and request recovery against a real local HTTPS server.
@@ -52,27 +52,16 @@ test-http:
 test-reader-http:
 	bun tests/playback/http-retry.ts
 
-# Build the shared QR encoder for local login and UI tests.
+# Build the ARM64 Clay archive when running on an ARM64 Linux host.
 [private]
 [script]
-host-qr:
-	qr_dir=build/host-qr
+host-clay:
 	if [[ {{arch()}} == aarch64 ]]; then
-		qr_dir=build/arm64-qr
 		mkdir -p vendor/clay/linux-arm64
 		if [[ ! -f vendor/clay/linux-arm64/clay.a || vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]]; then
 			cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 			ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
 		fi
-	fi
-	mkdir -p "$qr_dir"
-	if [[ ! -f "$qr_dir/qrcodegen.a" || vendor/qrcodegen/qrcodegen.c -nt "$qr_dir/qrcodegen.a" ]]; then
-		if command -v ccache >/dev/null 2>&1; then
-			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
-		else
-			cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
-		fi
-		ar rcs "$qr_dir/qrcodegen.a" "$qr_dir/qrcodegen.o"
 	fi
 
 # Test deferred display metadata without a TV.
@@ -88,21 +77,21 @@ test-player:
 
 # Test the real UI offscreen at TV sizes, without PNG export.
 [group('dev')]
-test-ui: host-qr
+test-ui: host-clay
 	mkdir -p build/ui-test
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -out:build/ui-test/leantube
 	./build/ui-test/leantube 1080p
 
 # Run the same UI tests and save size-prefixed images in build/ui-test.
 [group('dev')]
-screenshots: host-qr
+screenshots: host-clay
 	mkdir -p build/ui-test
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -define:UI_SCREENSHOTS=true -out:build/ui-test/leantube
 	pids=(); for size in 720p 1080p 1440p 4k; do ./build/ui-test/leantube "$size" & pids+=($!); done; for pid in "${pids[@]}"; do wait "$pid"; done
 
 # Render showcase screenshots from scripts/showcase.json into .github/screenshots.
 [group('dev')]
-showcase *args: host-qr
+showcase *args: host-clay
 	mkdir -p build/showcase
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true -out:build/showcase/leantube
 	bun scripts/showcase.ts {{args}}

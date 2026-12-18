@@ -43,7 +43,3 @@ add_subdirectory("${SOURCE_ROOT}/SDL_image" SDL_image)
 add_library(clay STATIC "${PROJECT_ROOT}/src/native/clay.c")
 target_include_directories(clay PRIVATE "${PROJECT_ROOT}/vendor/clay")
 set_target_properties(clay PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-add_library(qrcodegen STATIC "${PROJECT_ROOT}/vendor/qrcodegen/qrcodegen.c")
-target_include_directories(qrcodegen PRIVATE "${PROJECT_ROOT}/vendor/qrcodegen")
-set_target_properties(qrcodegen PROPERTIES POSITION_INDEPENDENT_CODE ON)
