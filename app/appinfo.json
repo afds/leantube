@@ -13,5 +13,7 @@
 	"nativeLifeCycleInterfaceVersion": 1,
 	"supportQuickStart": false,
 	"handlesRelaunch": true,
-	"requiredMemory": 128
+	"requiredMemory": 128,
+	"splashBackground": "splash.png",
+	"spinnerOnLaunch": false
 }
