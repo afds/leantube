@@ -4,6 +4,7 @@ import "../http"
 import "base:runtime"
 import "core:c"
 import queue "core:container/queue"
+import "core:log"
 import "core:strings"
 import "core:sync"
 import "core:thread"
@@ -15,6 +16,8 @@ MAXIMUM_SECONDS :: 20.0
 MAXIMUM_BYTES :: 48 * 1024 * 1024
 Options :: struct {
 	mode:                 string,
+	user_agent:           string,
+	logger:               log.Logger,
 	receive_buffer_bytes: c.int,
 	decoder_preroll:      bool,
 	trace:                bool,
@@ -149,6 +152,7 @@ stream_headers_complete :: proc(format: ^AVFormatContext, media_type: c.int) -> 
 
 read_track :: proc(worker: ^thread.Thread) {
 	t := cast(^Track)worker.data
+	if t.options.logger.procedure != nil {context.logger = t.options.logger}
 	log_track = t
 	defer {log_track = nil}
 	s := t.state
@@ -159,7 +163,9 @@ read_track :: proc(worker: ^thread.Thread) {
 	block := t.media_type == 0 ? BLOCK_BYTES : AUDIO_BLOCK_BYTES
 	h := Http {
 		cancel = {state = s, opening = true},
+		logger = t.options.logger,
 		url = strings.clone(t.url),
+		user_agent = t.options.user_agent,
 		mode = t.options.mode,
 		receive_buffer_request = t.options.receive_buffer_bytes,
 		trace = t.options.trace,
@@ -177,7 +183,11 @@ read_track :: proc(worker: ^thread.Thread) {
 	format.interrupt_callback = {interrupt, &h.cancel}
 	options: ^AVDictionary
 	result := c.int(0)
-	for pair in ([][2]cstring{{"request_size", "1048576"}, {"initial_request_size", "1048576"}, {"multiple_requests", "1"}, {"icy", "0"}, {"rw_timeout", "15000000"}, {"tls_verify", "1"}, {"ca_file", "/etc/ssl/certs/ca-certificates.crt"}, {"user_agent", "leantube"}}) {
+	ua_cstr := strings.clone_to_cstring(
+		t.options.user_agent != "" ? t.options.user_agent : "leantube",
+	)
+	defer delete(ua_cstr)
+	for pair in ([][2]cstring{{"request_size", "1048576"}, {"initial_request_size", "1048576"}, {"multiple_requests", "1"}, {"icy", "0"}, {"rw_timeout", "15000000"}, {"tls_verify", "1"}, {"ca_file", "/etc/ssl/certs/ca-certificates.crt"}, {"user_agent", ua_cstr}}) {
 		result = av_dict_set(&options, pair[0], pair[1], 0)
 		if result < 0 {break}
 	}

@@ -3,6 +3,7 @@ package playback
 import "../http"
 import "base:runtime"
 import "core:c"
+import "core:log"
 import "core:sync"
 import "core:time"
 import curl "vendor:curl"
@@ -22,6 +23,7 @@ Cancel :: struct {
 Http :: struct {
 	using reader: http.Range_Reader,
 	cancel:       Cancel,
+	logger:       log.Logger,
 	mode:         string,
 	trace:        bool,
 	label:        string,
@@ -78,6 +80,7 @@ http_close :: proc(h: ^Http) {
 http_read :: proc "c" (arg: rawptr, output: [^]u8, size: c.int) -> c.int {
 	context = runtime.default_context()
 	h := cast(^Http)arg
+	if h.logger.procedure != nil {context.logger = h.logger}
 	if cancelled(&h.cancel) {return ERROR_EXIT}
 	if h.position >= h.total {return ERROR_EOF}
 	if h.position < h.base || h.position >= h.base + i64(len(h.bytes)) {

@@ -23,11 +23,15 @@ open :: proc(video_url, audio_url: string, options: Options) -> ^Session {
 	s := new(Session)
 	s.state.position, s.state.seek_target = options.start, options.start
 	s.state.read_end = options.end
+	opts := options
+	if opts.logger.procedure == nil {opts.logger = context.logger}
 	for url, i in ([2]string{video_url, audio_url}) {
+		opts_i := opts
+		opts_i.user_agent = strings.clone(opts.user_agent)
 		t := &s.tracks[i]
 		t^ = Track {
 			state          = &s.state,
-			options        = options,
+			options        = opts_i,
 			url            = strings.clone(url),
 			media_type     = c.int(i),
 			first_packet_s = -1,
@@ -63,6 +67,7 @@ close :: proc(s: ^Session) {
 		clear_track(&t)
 		queue.destroy(&t.packets)
 		delete(t.url)
+		delete(t.options.user_agent)
 		for line in t.http_statistics {delete(line)}
 		delete(t.http_statistics)
 	}
