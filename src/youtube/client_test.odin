@@ -93,6 +93,16 @@ search_cards_read_views_and_the_relative_date :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, len(tv.videos), 1) {return}
 	testing.expect_value(t, tv.videos[0].channel, "A channel")
 	testing.expect_value(t, tv.videos[0].meta, "1.1M · 16 hours ago")
+
+	music, music_error, music_visitor := parse_search_tv(
+		`{"contents":{"sectionListRenderer":{"contents":[{"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[{"lockupViewModel":{"contentId":"xpQ2KyNiVAU","contentType":"LOCKUP_CONTENT_TYPE_MUSIC","metadata":{"lockupMetadataViewModel":{"title":{"content":"Official Music Video"}}},"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"2:46"}}]}}]}}}}]}}}}]}}}`,
+		"query",
+	)
+	defer model.catalog_destroy(&music)
+	defer delete(music_visitor)
+	if !testing.expect_value(t, music_error, .None) {return}
+	if !testing.expect_value(t, len(music.videos), 1) {return}
+	testing.expect_value(t, music.videos[0].id, "xpQ2KyNiVAU")
 }
 
 @(test)

@@ -101,9 +101,54 @@ better_audio :: proc(a, b: Audio_Track) -> bool {
 }
 
 @(private = "file")
+format_url :: proc(format: json.Value, allow_cipher: bool, allocator: mem.Allocator) -> string {
+	if direct, ok := field(format, "url").(json.String);
+	   ok && strings.has_prefix(string(direct), "https://") {
+		return string(direct)
+	}
+	if !allow_cipher {return ""}
+	cipher, has_cipher := field(format, "signatureCipher").(json.String)
+	if !has_cipher || cipher == "" {
+		cipher, has_cipher = field(format, "cipher").(json.String)
+	}
+	if !has_cipher || cipher == "" {return ""}
+
+	raw_url, sig, sp: string
+	sp = "signature"
+	rest := string(cipher)
+	for len(rest) > 0 {
+		amp := strings.index_byte(rest, '&')
+		seg := amp >= 0 ? rest[:amp] : rest
+		if eq := strings.index_byte(seg, '='); eq > 0 {
+			k := seg[:eq]
+			v := seg[eq + 1:]
+			switch k {
+			case "url":
+				raw_url = v
+			case "s":
+				sig = v
+			case "sp":
+				if v != "" {sp = v}
+			}
+		}
+		if amp < 0 {break}
+		rest = rest[amp + 1:]
+	}
+	if raw_url == "" || sig == "" {return ""}
+	decoded_url, ok := net.percent_decode(raw_url, allocator)
+	if !ok || !strings.has_prefix(decoded_url, "https://") {return ""}
+	return strings.concatenate(
+		{decoded_url, "&__lt_sp=", sp, "&__lt_s=", sig},
+		allocator = allocator,
+	)
+}
+
+@(private = "file")
 collect_audio_tracks :: proc(
 	adaptive, combined: json.Array,
 	allow_opus: bool,
+	allow_cipher: bool,
+	allocator: mem.Allocator,
 ) -> [dynamic]Audio_Track {
 	// Keep best rendition per track key. Signed source URLs are never logged.
 	by_key := make(map[string]Audio_Track)
@@ -132,13 +177,10 @@ collect_audio_tracks :: proc(
 			continue
 		}
 
-		url, linked := field(format, "url").(json.String)
+		url := format_url(format, allow_cipher, allocator)
 		bitrate, has_bitrate := numeric(field(format, "bitrate"))
 		is_drc_flag, _ := field(format, "isDrc").(json.Boolean)
-		if !linked ||
-		   !strings.has_prefix(string(url), "https://") ||
-		   !has_bitrate ||
-		   bool(is_drc_flag) {continue}
+		if url == "" || !has_bitrate || bool(is_drc_flag) {continue}
 
 		acont: string
 		xlang: string
@@ -191,7 +233,7 @@ collect_audio_tracks :: proc(
 		if cleaned == "" {cleaned = raw_label}
 
 		candidate := Audio_Track {
-			url            = string(url),
+			url            = url,
 			label          = cleaned,
 			bitrate        = int(bitrate),
 			is_opus        = is_opus,
@@ -242,13 +284,12 @@ collect_audio_tracks :: proc(
 		// without reducing the independently selected video quality.
 		for format in combined {
 			mime, _ := field(format, "mimeType").(json.String)
-			url, _ := field(format, "url").(json.String)
-			if strings.has_prefix(string(url), "https://") &&
-			   strings.contains(string(mime), "mp4a.40.2") {
+			url := format_url(format, allow_cipher, allocator)
+			if url != "" && strings.contains(string(mime), "mp4a.40.2") {
 				append(
 					&tracks,
 					Audio_Track {
-						url = strings.clone(string(url)),
+						url = strings.clone(url),
 						label = strings.clone("Original"),
 						is_original = true,
 						is_default = true,
@@ -277,19 +318,21 @@ parse_player :: proc(
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
 	allow_opus: bool = false,
+	allow_cipher: bool = false,
 ) -> (
 	stream: Stream,
 	error: Error,
 ) {
 	arena: mem.Dynamic_Arena
 	defer mem.dynamic_arena_destroy(&arena)
+	arena_alloc := mem.dynamic_arena_allocator(&arena)
 	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response}
 	status, _ := field(field(value, "playabilityStatus"), "status").(json.String)
 	if status != "OK" {return {}, .Unavailable}
 	adaptive, _ := field(field(value, "streamingData"), "adaptiveFormats").(json.Array)
 	combined, _ := field(field(value, "streamingData"), "formats").(json.Array)
-	audio_tracks := collect_audio_tracks(adaptive, combined, allow_opus)
+	audio_tracks := collect_audio_tracks(adaptive, combined, allow_opus, allow_cipher, arena_alloc)
 	if len(audio_tracks) == 0 {
 		audio_tracks_destroy(&audio_tracks)
 		return {}, .No_Direct_Stream
@@ -300,7 +343,7 @@ parse_player :: proc(
 	defer delete(buckets)
 	for formats in ([]json.Array{adaptive, combined}) {
 		for format in formats {
-			url, _ := field(format, "url").(json.String)
+			url := format_url(format, allow_cipher, arena_alloc)
 			mime, _ := field(format, "mimeType").(json.String)
 			width, _ := numeric(field(format, "width"))
 			height, _ := numeric(field(format, "height"))
@@ -309,7 +352,7 @@ parse_player :: proc(
 			codec := video_codec(string(mime))
 			drm, _ := field(format, "drmFamilies").(json.Array)
 			if len(drm) > 0 ||
-			   !strings.has_prefix(string(url), "https://") ||
+			   url == "" ||
 			   !supported_video(codec, int(width), int(height), int(fps), limits) {continue}
 			transfer, _ := field(
 				field(format, "colorInfo"),
@@ -321,7 +364,7 @@ parse_player :: proc(
 			)
 			hdr := transfer_name == "SMPTEST2084" || transfer_name == "ARIB_STD_B67"
 			candidate := Video_Quality {
-				url     = string(url),
+				url     = url,
 				width   = int(width),
 				height  = int(height),
 				fps     = int(fps),

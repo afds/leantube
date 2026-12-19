@@ -129,7 +129,9 @@ inject_nsig_hook :: proc(js: string, fn_name: string) -> (patched: string, ok: b
 				js[:cut],
 				`;globalThis.__leantube_solve_n=function(n){return `,
 				fn_name,
-				`('https://rr1.googlevideo.com/videoplayback?n='+n).get('n')||'';};})(_yt_player);`,
+				`('https://rr1.googlevideo.com/videoplayback?n='+n).get('n')||'';};globalThis.__leantube_solve_sig=function(s){return `,
+				fn_name,
+				`('https://rr1.googlevideo.com/videoplayback','sig',decodeURIComponent(s)).get('sig')||'';};})(_yt_player);`,
 				"\x00",
 			},
 		),
@@ -233,7 +235,7 @@ prepare_player_solver :: proc(client: ^http.Client) -> (timestamp: i64, ok: bool
 }
 
 @(private = "file")
-solve_single_n :: proc(challenge: string) -> (solved: string, ok: bool) {
+call_js_solver :: proc(fn_name: cstring, challenge: string) -> (solved: string, ok: bool) {
 	sync.guard(&player_solver.mutex)
 	if player_solver.rt == nil || player_solver.ctx == nil {return "", false}
 	rt := player_solver.rt
@@ -248,7 +250,7 @@ solve_single_n :: proc(challenge: string) -> (solved: string, ok: bool) {
 
 	global := qjs.GetGlobalObject(ctx)
 	defer qjs.FreeValue(ctx, global)
-	fn := qjs.GetPropertyStr(ctx, global, "__leantube_solve_n")
+	fn := qjs.GetPropertyStr(ctx, global, fn_name)
 	defer qjs.FreeValue(ctx, fn)
 	arg := qjs.new_string(ctx, challenge)
 	defer qjs.FreeValue(ctx, arg)
@@ -257,7 +259,7 @@ solve_single_n :: proc(challenge: string) -> (solved: string, ok: bool) {
 	defer qjs.FreeValue(ctx, res)
 	if qjs.is_exception(res) {
 		msg := qjs.exception_string(ctx)
-		log.warnf("youtube nsig solve failed: %s", msg)
+		log.warnf("youtube %s failed: %s", fn_name, msg)
 		delete(msg)
 		return "", false
 	}
@@ -276,33 +278,57 @@ replace_n_param :: proc(url, solved: string) -> (rewritten: string, changed: boo
 }
 
 @(private = "package")
-decipher_stream_n_params :: proc(stream: ^Stream) -> bool {
-	solved := make(map[string]string)
+decipher_stream_urls :: proc(stream: ^Stream) -> bool {
+	n_cache := make(map[string]string)
+	sig_cache := make(map[string]string)
 	defer {
-		for k, v in solved {delete(k); delete(v)}
-		delete(solved)
+		for k, v in n_cache {delete(k); delete(v)}
+		delete(n_cache)
+		for k, v in sig_cache {delete(k); delete(v)}
+		delete(sig_cache)
 	}
 
-	resolve_url :: proc(url: ^string, solved: ^map[string]string) -> bool {
-		val, _, _, found := query_param(url^, "n")
-		if !found || val == "" {return true}
-		ans, cached := solved^[val]
-		if !cached {
-			next_ans, ok := solve_single_n(val)
+	solve_cached :: proc(
+		cache: ^map[string]string,
+		fn_name: cstring,
+		challenge: string,
+	) -> (
+		string,
+		bool,
+	) {
+		if ans, ok := cache^[challenge]; ok {return ans, true}
+		ans, ok := call_js_solver(fn_name, challenge)
+		if !ok {return "", false}
+		cache^[strings.clone(challenge)] = ans
+		return ans, true
+	}
+
+	resolve_url :: proc(url: ^string, n_cache, sig_cache: ^map[string]string) -> bool {
+		if val, _, _, found := query_param(url^, "n"); found && val != "" {
+			ans, ok := solve_cached(n_cache, "__leantube_solve_n", val)
 			if !ok {return false}
-			solved^[strings.clone(val)] = next_ans
-			ans = next_ans
+			if next, changed := replace_n_param(url^, ans); changed {
+				delete(url^)
+				url^ = next
+			}
 		}
-		if next, changed := replace_n_param(url^, ans); changed {
+		if marker := strings.index(url^, "&__lt_sp="); marker >= 0 {
+			sp, _, _, _ := query_param(url^, "__lt_sp")
+			raw_s, _, _, has_s := query_param(url^, "__lt_s")
+			if !has_s || raw_s == "" {return false}
+			if sp == "" {sp = "signature"}
+			sig, ok := solve_cached(sig_cache, "__leantube_solve_sig", raw_s)
+			if !ok {return false}
+			next := strings.concatenate({url^[:marker], "&", sp, "=", sig})
 			delete(url^)
 			url^ = next
 		}
 		return true
 	}
 
-	if !resolve_url(&stream.url, &solved) {return false}
-	if !resolve_url(&stream.audio_url, &solved) {return false}
-	for &q in stream.qualities {if !resolve_url(&q.url, &solved) {return false}}
-	for &tr in stream.audio_tracks {if !resolve_url(&tr.url, &solved) {return false}}
+	if !resolve_url(&stream.url, &n_cache, &sig_cache) {return false}
+	if !resolve_url(&stream.audio_url, &n_cache, &sig_cache) {return false}
+	for &q in stream.qualities {if !resolve_url(&q.url, &n_cache, &sig_cache) {return false}}
+	for &tr in stream.audio_tracks {if !resolve_url(&tr.url, &n_cache, &sig_cache) {return false}}
 	return true
 }

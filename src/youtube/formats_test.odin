@@ -153,3 +153,26 @@ player_prefers_original_opus_when_allowed_and_falls_back_to_aac :: proc(t: ^test
 	testing.expect_value(t, fb_err, .None)
 	testing.expect_value(t, fallback.audio_url, "https://media.example/aac")
 }
+
+@(test)
+signature_cipher_formats_parse_only_when_allowed :: proc(t: ^testing.T) {
+	data := `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+	{"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":128000,"signatureCipher":"s=ABC%3D&sp=sig&url=https%3A%2F%2Fmedia.example%2Faudio%3Fitag%3D140"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":24,"bitrate":4000000,"signatureCipher":"s=XYZ%3D&sp=sig&url=https%3A%2F%2Fmedia.example%2Fvideo%3Fitag%3D248"}]}}`
+	_, rejected := parse_player(data)
+	testing.expect_value(t, rejected, .No_Direct_Stream)
+
+	stream, err := parse_player(data, allow_cipher = true)
+	defer stream_destroy(&stream)
+	testing.expect_value(t, err, .None)
+	testing.expect_value(
+		t,
+		stream.url,
+		"https://media.example/video?itag=248&__lt_sp=sig&__lt_s=XYZ%3D",
+	)
+	testing.expect_value(
+		t,
+		stream.audio_url,
+		"https://media.example/audio?itag=140&__lt_sp=sig&__lt_s=ABC%3D",
+	)
+}

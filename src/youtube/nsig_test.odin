@@ -58,4 +58,5 @@ find_alr_function_and_inject_hook_match_player_shape :: proc(t: ^testing.T) {
 	testing.expect(t, hooked)
 	testing.expect(t, !strings.contains(patched, "new g.No;"))
 	testing.expect(t, strings.contains(patched, "__leantube_solve_n"))
+	testing.expect(t, strings.contains(patched, "__leantube_solve_sig"))
 }

@@ -364,8 +364,17 @@ collect_lockups :: proc(value: json.Value, catalog: ^model.Catalog) {
 	case json.Object:
 		if lockup, ok := item["lockupViewModel"].(json.Object); ok {
 			kind, _ := lockup["contentType"].(json.String)
-			playlist := kind == "LOCKUP_CONTENT_TYPE_PLAYLIST"
-			if kind != "LOCKUP_CONTENT_TYPE_VIDEO" && !playlist {return}
+			playlist: bool
+			switch kind {
+			case "LOCKUP_CONTENT_TYPE_VIDEO", "LOCKUP_CONTENT_TYPE_MUSIC":
+			case "LOCKUP_CONTENT_TYPE_PLAYLIST",
+			     "LOCKUP_CONTENT_TYPE_PODCAST",
+			     "LOCKUP_CONTENT_TYPE_COURSE",
+			     "LOCKUP_CONTENT_TYPE_SHOW":
+				playlist = true
+			case:
+				return
+			}
 			id, valid := lockup["contentId"].(json.String)
 			if !valid || id == "" || (!playlist && !video_id_valid(string(id))) {return}
 			for existing in catalog.videos {
@@ -880,9 +889,15 @@ player_request :: proc(
 	response, error := api_post(client, "player", body, profile)
 	if error != .None {return {}, error}
 	defer delete(response.body)
-	stream, parse_error := parse_player(string(response.body[:]), limits, max_height, allow_opus)
+	stream, parse_error := parse_player(
+		string(response.body[:]),
+		limits,
+		max_height,
+		allow_opus,
+		allow_cipher = profile == .TV_Samsung,
+	)
 	if parse_error == .None {
-		if profile == .TV_Samsung && !decipher_stream_n_params(&stream) {
+		if profile == .TV_Samsung && !decipher_stream_urls(&stream) {
 			stream_destroy(&stream)
 			return {}, .Unavailable
 		}
