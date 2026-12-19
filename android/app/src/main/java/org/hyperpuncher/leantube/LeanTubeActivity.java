@@ -175,6 +175,7 @@ public class LeanTubeActivity extends SDLActivity {
 			}
 		};
 		// Place the translucent SDL3/Clay overlay directly above the hardware video SurfaceView.
+		surface.setDefaultFocusHighlightEnabled(false);
 		surface.setZOrderMediaOverlay(true);
 		surface.getHolder().setFormat(PixelFormat.TRANSLUCENT);
 		return surface;
