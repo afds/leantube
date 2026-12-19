@@ -50,6 +50,17 @@ http_is_cancelled :: proc(arg: rawptr) -> bool {
 http_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
 	h := cast(^Http)arg
 	if h.trace {transport_sample(h, at, valid, result)}
+	if !valid && !cancelled(&h.cancel) {
+		context.logger = h.logger
+		log.warnf(
+			"stream %s retry offset=%d curl=%v status=%d proto=%d",
+			h.label,
+			at,
+			result,
+			h.cur_status,
+			h.protocol,
+		)
+	}
 }
 
 http_fetch :: proc(h: ^Http, at: i64, chunk_override: int = 0) -> bool {
