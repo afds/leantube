@@ -237,7 +237,7 @@ jobs:
                       .cache/toolchain/android-platform
                       .cache/toolchain/android-sdk
                       .cache/toolchain/src/SDL/android-project
-                  key: ubuntu-26.04-x64-android-v2-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-toolchain.sh', 'scripts/setup-android.sh', 'scripts/env.sh', 'scripts/platform-android/**', 'patches/*.patch') }}
+                  key: ubuntu-26.04-x64-android-v2-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-toolchain.sh', 'scripts/setup-android.sh', 'scripts/env.sh', 'scripts/platform/**', 'patches/*.patch') }}
 
             - name: build Android toolchain
               if: steps.toolchain.outputs.cache-hit != 'true'

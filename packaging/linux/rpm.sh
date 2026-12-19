@@ -66,6 +66,7 @@ cp -a "$topdir/stage/." "%{buildroot}/"
 %license /usr/share/licenses/leantube/icons.txt
 %license /usr/share/licenses/leantube/qr.txt
 %license /usr/share/licenses/leantube/clay.txt
+%license /usr/share/licenses/leantube/quickjs.txt
 EOF
 
 rpmbuild -bb --target "$arch" --define "_topdir $topdir" --define "_rpmdir $topdir/RPMS" "$topdir/SPECS/leantube.spec"
