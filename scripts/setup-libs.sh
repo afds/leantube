@@ -104,6 +104,7 @@ cmake -S scripts/platform -B "$root/build/platform" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache \
 	-DCMAKE_C_FLAGS="$cpu" -DCMAKE_CXX_FLAGS="$cpu"
 cmake --build "$root/build/platform" --parallel "$jobs"
+cp -L "$root/build/platform/libqjs.a" "$sysroot/usr/lib/libqjs.a"
 for library in SDL:SDL3 SDL_ttf:SDL3_ttf SDL_image:SDL3_image; do
 	component=${library%%:*}
 	name=${library#*:}
@@ -123,4 +124,5 @@ cp "$root/src/zlib/LICENSE" "$WEBOS_PLATFORM/licenses/zlib.txt"
 cp "$root/src/nghttp3/COPYING" "$WEBOS_PLATFORM/licenses/nghttp3.txt"
 cp "$root/src/nghttp3/lib/sfparse/COPYING" "$WEBOS_PLATFORM/licenses/sfparse.txt"
 cp "$root/src/ngtcp2/COPYING" "$WEBOS_PLATFORM/licenses/ngtcp2.txt"
+cp "$root/src/quickjs/LICENSE" "$WEBOS_PLATFORM/licenses/quickjs.txt"
 printf 'webOS native libraries built\n'

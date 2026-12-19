@@ -27,6 +27,7 @@ out="build/linux-$arch/$profile/leantube"
 mkdir -p "$(dirname "$out")"
 
 if [ "$arch" = "amd64" ] && [ "$host_arch" = "x86_64" ]; then
+	bash scripts/build-quickjs.sh vendor/quickjs/linux cc -march=x86-64 -mtune=generic
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi
@@ -37,6 +38,7 @@ if [ "$arch" = "arm64" ] && [ -z "${SYSROOT:-}" ] && [ -z "${ARM64_SYSROOT:-}" ]
 		cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 		ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
 	fi
+	bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 cc
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi
@@ -61,10 +63,14 @@ if [ ! -f "$clay_a" ] || [ vendor/clay/clay.h -nt "$clay_a" ]; then
 	ar rcs "$clay_a" vendor/clay/linux-arm64/clay.o
 fi
 
+qjs_a="vendor/quickjs/linux-arm64/libqjs.a"
+bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 clang "${cc_flags[@]}"
+
 odin build src -target:linux_arm64 -use-single-module -build-mode:obj -out:"${out}.o" "${odin_flags[@]}"
 clang "${cc_flags[@]}" -fuse-ld=lld "${cross_link_flags[@]}" \
 	"${out}.o" \
 	"$clay_a" \
+	"$qjs_a" \
 	-L"$SYSROOT/opt/ffmpeg-amlogic/lib" -L"$SYSROOT/usr/lib" \
 	-Wl,-rpath,/opt/ffmpeg-amlogic/lib \
 	-lSDL3 -lSDL3_ttf -lSDL3_image -lcurl -lmpv -lm \

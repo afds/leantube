@@ -63,7 +63,7 @@ for abi in $ANDROID_ABIS; do
 	out_dir="$ANDROID_PLATFORM_DIR/$abi"
 	mkdir -p "$out_dir"
 	printf 'building Android native libraries for %s...\n' "$abi"
-	cmake -S scripts/platform-android -B "$build_dir" -G Ninja \
+	cmake -S scripts/platform -B "$build_dir" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$toolchain_file" \
 		-DANDROID_ABI="$abi" \
 		-DANDROID_PLATFORM=android-29 \
@@ -80,6 +80,7 @@ for abi in $ANDROID_ABIS; do
 	"$ANDROID_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
 		"$out_dir/libSDL3.so" "$out_dir/libSDL3_ttf.so" "$out_dir/libSDL3_image.so"
 	cp -L "$build_dir/libclay.a" "$out_dir/libclay.a"
+	cp -L "$build_dir/libqjs.a" "$out_dir/libqjs.a"
 done
 
 printf 'Android native libraries built for: %s\n' "$ANDROID_ABIS"

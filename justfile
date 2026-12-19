@@ -18,7 +18,7 @@ default:
 
 # Type-check Linux desktop, UI tests, TV entry points, and shared code.
 [group('dev')]
-check: host-clay
+check: host-clay host-quickjs
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true
@@ -39,8 +39,9 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 [group('dev')]
-test-unit: host-clay (dir "build")
+test-unit: host-clay host-quickjs (dir "build")
 	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	odin test vendor/quickjs {{vet_flags}} -out:build/quickjs-test -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Check TLS safety and request recovery against a real local HTTPS server.
 [group('dev')]
@@ -66,6 +67,17 @@ host-clay:
 			cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 			ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
 		fi
+	fi
+
+# Build the host QuickJS static archive from the pinned toolchain sources.
+[private]
+[script]
+host-quickjs:
+	source scripts/env.sh
+	if [[ {{arch()}} == aarch64 ]]; then
+		bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 cc
+	else
+		bash scripts/build-quickjs.sh vendor/quickjs/linux cc -march=x86-64 -mtune=generic
 	fi
 
 # Test deferred display metadata without a TV.
@@ -152,6 +164,7 @@ clay: (dir "build") (dir "vendor/clay/linux")
 fmt:
 	odinfmt src -w
 	odinfmt tests -w
+	odinfmt vendor/quickjs -w
 	shfmt -w scripts packaging tests
 	clang-format -i src/native/bridge.c src/native/clay.c src/native/foreign.c tests/native/fixture.c
 	bun fmt

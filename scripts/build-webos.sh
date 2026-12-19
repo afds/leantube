@@ -92,7 +92,7 @@ reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplay
 	-L"$WEBOS_PLATFORM/runtime" -Wl,-rpath-link,"$sysroot/usr/lib" \
 	-l:libSDL3.so.0 -l:libSDL3_ttf.so.0 -l:libSDL3_image.so.0 \
 	"${libs[@]}" -Wl,--allow-shlib-undefined \
-	-l:libcurl.so.4 -l:libssl.so.4 -l:libcrypto.so.4 -lz -lm -lpthread -ldl -lrt -latomic \
+	-l:libcurl.so.4 -l:libssl.so.4 -l:libcrypto.so.4 -lqjs -lz -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o "$stage/$app_main"
 cp -a app/. "$stage/"
 # Fonts and SVG icons are embedded in the binary via #load; keep only license files.
