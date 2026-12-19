@@ -37,28 +37,48 @@ TEXT_CACHE_LIMIT :: 256
 
 Text_Cache_Key :: struct {
 	font: ^ttf.Font,
+	dir:  ttf.Direction,
 	hash: u64,
 }
 Text_Cache_Entry :: struct {
 	text:   ^ttf.Text,
+	width:  c.int,
 	height: c.int,
 	used:   u64,
 }
 
-// Reuse shaped text and measured height by content so scrolling avoids per-frame re-measurement.
-frame_text :: proc(font: ^ttf.Font, display: string) -> (^ttf.Text, c.int) {
-	key := Text_Cache_Key{font, hash.fnv64a(transmute([]u8)display)}
+// SDL_ttf drops leading logical space advance (visual right edge) in RTL GetTextSize.
+rtl_leading_space_advance :: proc(font: ^ttf.Font, text: string, rtl: bool) -> c.int {
+	if !rtl || len(text) == 0 || text[0] != ' ' {return 0}
+	spaces: c.int
+	for i := 0; i < len(text) && text[i] == ' '; i += 1 {spaces += 1}
+	advance: c.int
+	if !ttf.GetGlyphMetrics(font, ' ', nil, nil, nil, nil, &advance) {return 0}
+	return spaces * advance
+}
+
+// Reuse shaped text and measured size by content and direction so scrolling avoids re-measurement.
+frame_text_directed :: proc(
+	font: ^ttf.Font,
+	display: string,
+	dir: ttf.Direction,
+) -> (
+	^ttf.Text,
+	c.int,
+	c.int,
+) {
+	key := Text_Cache_Key{font, dir, hash.fnv64a(transmute([]u8)display)}
 	if entry, found := &render_assets.text_cache[key]; found {
 		if string(cstring(entry.text.text)) != display {
 			if !ttf.SetTextString(entry.text, raw_data(display), c.size_t(len(display))) {
-				return nil, 0
+				return nil, 0, 0
 			}
-			entry.height = 0
-			_ = ttf.GetTextSize(entry.text, nil, &entry.height)
+			entry.width, entry.height = 0, 0
+			_ = ttf.GetTextSize(entry.text, &entry.width, &entry.height)
 		}
 		render_assets.text_cache_tick += 1
 		entry.used = render_assets.text_cache_tick
-		return entry.text, entry.height
+		return entry.text, entry.width, entry.height
 	}
 	if len(render_assets.text_cache) >= TEXT_CACHE_LIMIT {
 		oldest: Text_Cache_Key
@@ -75,12 +95,100 @@ frame_text :: proc(font: ^ttf.Font, display: string) -> (^ttf.Text, c.int) {
 		raw_data(display),
 		c.size_t(len(display)),
 	)
-	if value == nil {return nil, 0}
-	height: c.int
-	_ = ttf.GetTextSize(value, nil, &height)
+	if value == nil {return nil, 0, 0}
+	if dir != .INVALID {
+		_ = ttf.SetTextDirection(value, dir)
+		_ = ttf.SetTextWrapWhitespaceVisible(value, true)
+	}
+	width, height: c.int
+	_ = ttf.GetTextSize(value, &width, &height)
 	render_assets.text_cache_tick += 1
-	render_assets.text_cache[key] = {value, height, render_assets.text_cache_tick}
+	render_assets.text_cache[key] = {value, width, height, render_assets.text_cache_tick}
+	return value, width, height
+}
+
+frame_text :: proc(font: ^ttf.Font, display: string) -> (^ttf.Text, c.int) {
+	value, _, height := frame_text_directed(font, display, .INVALID)
 	return value, height
+}
+
+// Measure a single line's advance width, splitting BiDi runs when RTL characters are present.
+measure_text_width :: proc(
+	font: ^ttf.Font,
+	text: string,
+	base: Bidi_Direction = .Auto,
+) -> (
+	c.int,
+	bool,
+) {
+	if text == "" {return 0, true}
+	if !has_rtl(text) {
+		width: c.int
+		if !ttf.GetStringSize(font, raw_data(text), c.size_t(len(text)), &width, nil) {
+			return 0, false
+		}
+		return width, true
+	}
+	runs := bidi_runs(text, base)
+	total: c.int
+	for run in runs {
+		sub := text[run.start:run.end]
+		if sub == "" {continue}
+		value := ttf.CreateText(nil, font, raw_data(sub), c.size_t(len(sub)))
+		if value == nil {return 0, false}
+		defer ttf.DestroyText(value)
+		_ = ttf.SetTextDirection(value, run.rtl ? .RTL : .LTR)
+		_ = ttf.SetTextWrapWhitespaceVisible(value, true)
+		w: c.int
+		if !ttf.GetTextSize(value, &w, nil) {return 0, false}
+		total += w + rtl_leading_space_advance(font, sub, run.rtl)
+	}
+	return total, true
+}
+
+// Draw a single line at (x, y), splitting BiDi runs when RTL characters are present.
+draw_text_line :: proc(
+	font: ^ttf.Font,
+	display: string,
+	x, y: f32,
+	color: [4]u8,
+	base: Bidi_Direction = .Auto,
+) -> bool {
+	if display == "" {return true}
+	font_h := ttf.GetFontHeight(font)
+	draw_run :: proc(
+		font: ^ttf.Font,
+		font_h: c.int,
+		sub: string,
+		dir: ttf.Direction,
+		rx, ry: f32,
+		color: [4]u8,
+	) -> (
+		c.int,
+		bool,
+	) {
+		value, w, text_h := frame_text_directed(font, sub, dir)
+		if value == nil {return 0, false}
+		draw_y := ry
+		if text_h > font_h {draw_y -= f32(text_h - font_h) * 0.5}
+		ok :=
+			ttf.SetTextColor(value, color[0], color[1], color[2], color[3]) &&
+			ttf.DrawRendererText(value, rx, math.round(draw_y))
+		return w, ok
+	}
+	if !has_rtl(display) {
+		_, ok := draw_run(font, font_h, display, .INVALID, math.round(x), y, color)
+		return ok
+	}
+	cx := math.round(x)
+	for run in bidi_runs(display, base) {
+		sub := display[run.start:run.end]
+		if sub == "" {continue}
+		w, ok := draw_run(font, font_h, sub, run.rtl ? .RTL : .LTR, cx, y, color)
+		if !ok {return false}
+		cx += f32(w + rtl_leading_space_advance(font, sub, run.rtl))
+	}
+	return true
 }
 
 clear_subtitle_texture :: proc() {
@@ -123,24 +231,42 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	RUBIK_FONT :: #load("../app/fonts/Rubik-Medium.ttf")
 	EMOJI_FONT :: #load("../app/fonts/NotoEmoji.ttf")
 	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
+	open_path :: proc(path: string, size: f32) -> ^ttf.Font {
+		cpath, err := strings.clone_to_cstring(path, context.temp_allocator)
+		if err != nil {return nil}
+		return ttf.OpenFont(cpath, size)
+	}
 	sources: [len(FALLBACK_FONT_GROUPS)]^ttf.Font
+	source_is_rubik: [len(FALLBACK_FONT_GROUPS)]bool
+	body_size := f32(text_sizes[.Body])
 	for group, i in FALLBACK_FONT_GROUPS {
-		for path in group {
-			if string(path) == "" {continue}
+		for entry in group {
+			if entry == "" {continue}
 			bundled: []u8
-			switch path {
+			switch entry {
 			case "fonts/NotoEmoji.ttf":
 				bundled = EMOJI_FONT
+			case "fonts/Rubik-Medium.ttf":
+				bundled = RUBIK_FONT
+				source_is_rubik[i] = true
 			case "fonts/NotoSansMath.ttf":
 				bundled = MATH_FONT
 			}
 			source: ^ttf.Font
 			if len(bundled) > 0 {
 				if stream := sdl.IOFromConstMem(raw_data(bundled), len(bundled)); stream != nil {
-					source = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))
+					source = ttf.OpenFontIO(stream, true, body_size)
 				}
+			} else if strings.has_prefix(entry, "/") {
+				source = open_path(entry, body_size)
 			} else {
-				source = ttf.OpenFont(path, f32(text_sizes[.Body]))
+				for dir in FALLBACK_FONT_DIRS {
+					source = open_path(
+						strings.concatenate({dir, entry}, context.temp_allocator),
+						body_size,
+					)
+					if source != nil {break}
+				}
 			}
 			if source != nil && !ttf.FontIsScalable(source) {
 				ttf.CloseFont(source)
@@ -185,7 +311,7 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 		if fonts[style] == nil {return false}
 		if style == .Subtitle {ttf.SetFontWrapAlignment(fonts[style], .CENTER)}
 		for source, i in sources {
-			if source == nil {continue}
+			if source == nil || (style == .Subtitle && source_is_rubik[i]) {continue}
 			fallback := ttf.CopyFont(source)
 			fallback_fonts[style][i] = fallback
 			if fallback == nil ||

@@ -383,6 +383,9 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				) {}
 			}
 		}
+		rtl := paragraph_direction(title) == .RTL
+		align_x: clay.LayoutAlignmentX = rtl ? .Right : .Left
+		text_align: clay.TextAlignment = rtl ? .Right : .Left
 		if clay.UI()(
 		{
 			layout = {
@@ -399,9 +402,10 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 						width = clay.SizingGrow({}),
 						height = clay.SizingFixed(f32(shape.lines) * metrics.line),
 					},
+					childAlignment = {x = align_x},
 				},
 			},
-			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Words)}
+			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Words, align = text_align)}
 			if shape.channel_line {
 				if clay.UI(clay.ID("card-channel", u32(index)))(
 				{
@@ -413,11 +417,11 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 							),
 						},
 						childGap = spacing(8),
-						childAlignment = {y = .Center},
+						childAlignment = {x = align_x, y = .Center},
 					},
 				},
 				) {
-					if shape.channel {
+					if shape.channel && !rtl {
 						avatar_button(
 							clay.ID("card-avatar", u32(index)),
 							card_avatars[video.cover_index],
@@ -426,6 +430,14 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 						)
 					}
 					label(channel, .Caption, muted)
+					if shape.channel && rtl {
+						avatar_button(
+							clay.ID("card-avatar", u32(index)),
+							card_avatars[video.cover_index],
+							CARD_AVATAR_SIZE,
+							4,
+						)
+					}
 				}
 			}
 			if shape.meta {
@@ -436,6 +448,7 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 							width = clay.SizingGrow({}),
 							height = clay.SizingFixed(metrics.meta),
 						},
+						childAlignment = {x = align_x},
 					},
 				},
 				) {label(meta, .Caption, muted)}
@@ -470,19 +483,21 @@ channel_card :: proc(
 		cornerRadius = clay.CornerRadiusAll(scaled(16)),
 	},
 	) {
-		if clay.UI(clay.ID("channel-card-avatar", u32(index)))(
-		{
-			layout = {
-				sizing = {
-					width = clay.SizingFixed(avatar_size),
-					height = clay.SizingFixed(avatar_size),
+		rtl := paragraph_direction(title) == .RTL
+		align_x: clay.LayoutAlignmentX = rtl ? .Right : .Left
+		draw_avatar :: proc(index: int, avatar: ^sdl.Texture, size: f32) {
+			if clay.UI(clay.ID("channel-card-avatar", u32(index)))(
+			{
+				layout = {
+					sizing = {width = clay.SizingFixed(size), height = clay.SizingFixed(size)},
 				},
+				image = {imageData = rawptr(avatar)},
+				backgroundColor = avatar == nil ? COLOR_SURFACE : clay.Color{},
+				cornerRadius = clay.CornerRadiusAll(size / 2),
 			},
-			image = {imageData = rawptr(avatar)},
-			backgroundColor = avatar == nil ? COLOR_SURFACE : clay.Color{},
-			cornerRadius = clay.CornerRadiusAll(avatar_size / 2),
-		},
-		) {}
+			) {}
+		}
+		if !rtl {draw_avatar(index, avatar, avatar_size)}
 		if clay.UI()(
 		{
 			layout = {
@@ -499,6 +514,7 @@ channel_card :: proc(
 						width = clay.SizingGrow({}),
 						height = clay.SizingFixed(metrics.line),
 					},
+					childAlignment = {x = align_x},
 				},
 			},
 			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT)}
@@ -510,10 +526,12 @@ channel_card :: proc(
 							width = clay.SizingGrow({}),
 							height = clay.SizingFixed(metrics.meta),
 						},
+						childAlignment = {x = align_x},
 					},
 				},
 				) {label(meta, .Caption, muted)}
 			}
 		}
+		if rtl {draw_avatar(index, avatar, avatar_size)}
 	}
 }

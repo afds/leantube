@@ -195,6 +195,81 @@ blur_alpha_mask :: proc(alpha, scratch: []u8, w, h, pad, src_h, radius: int, sig
 }
 
 @(private = "file")
+render_subtitle_surface_bidi :: proc(
+	font: ^ttf.Font,
+	cue_text: string,
+	wrap_w: c.int,
+) -> ^sdl.Surface {
+	probe := ttf.CreateText(nil, font, raw_data(cue_text), c.size_t(len(cue_text)))
+	if probe == nil {return nil}
+	defer ttf.DestroyText(probe)
+	if !ttf.SetTextWrapWidth(probe, wrap_w) {return nil}
+
+	lines := make([dynamic]string, 0, 4, context.temp_allocator)
+	for idx := c.int(0);; idx += 1 {
+		sub: ttf.SubString
+		if !ttf.GetTextSubStringForLine(probe, idx, &sub) {break}
+		end := min(len(cue_text), int(sub.offset + sub.length))
+		start := min(end, int(sub.offset))
+		append(&lines, strings.trim_right(cue_text[start:end], "\r\n"))
+		if sub.flags.text_end {break}
+	}
+	if len(lines) == 0 {return nil}
+
+	line_h := ttf.GetFontHeight(font)
+	if line_h <= 0 {return nil}
+	engine := ttf.CreateSurfaceTextEngine()
+	if engine == nil {return nil}
+	defer ttf.DestroySurfaceTextEngine(engine)
+
+	// Shape each BiDi run once, measure total line widths, then draw centered onto one surface.
+	Shaped_Run :: struct {
+		text:    ^ttf.Text,
+		advance: c.int,
+		line:    int,
+	}
+	shaped := make([dynamic]Shaped_Run, 0, len(lines) * 2, context.temp_allocator)
+	defer for r in shaped {ttf.DestroyText(r.text)}
+
+	base := paragraph_direction(cue_text)
+	widths := make([]c.int, len(lines), context.temp_allocator)
+	max_w: c.int
+	for line, i in lines {
+		if line == "" {continue}
+		for run in bidi_runs(line, base) {
+			sub := line[run.start:run.end]
+			if sub == "" {continue}
+			t := ttf.CreateText(engine, font, raw_data(sub), c.size_t(len(sub)))
+			if t == nil {return nil}
+			_ = ttf.SetTextDirection(t, run.rtl ? .RTL : .LTR)
+			_ = ttf.SetTextWrapWhitespaceVisible(t, true)
+			_ = ttf.SetTextColor(t, 255, 255, 255, 255)
+			w: c.int
+			_ = ttf.GetTextSize(t, &w, nil)
+			adv := w + rtl_leading_space_advance(font, sub, run.rtl)
+			append(&shaped, Shaped_Run{t, adv, i})
+			widths[i] += adv
+		}
+		max_w = max(max_w, widths[i])
+	}
+	if max_w <= 0 {return nil}
+
+	surf := sdl.CreateSurface(max_w, line_h * c.int(len(lines)), .ARGB8888)
+	if surf == nil {return nil}
+	cur_line := -1
+	cx: c.int
+	for r in shaped {
+		if r.line != cur_line {
+			cur_line = r.line
+			cx = (max_w - widths[cur_line]) / 2
+		}
+		_ = ttf.DrawSurfaceText(r.text, cx, c.int(cur_line) * line_h, surf)
+		cx += r.advance
+	}
+	return surf
+}
+
+@(private = "file")
 build_subtitle_texture :: proc(
 	renderer: ^sdl.Renderer,
 	cue_text: string,
@@ -205,13 +280,18 @@ build_subtitle_texture :: proc(
 	tex: ^sdl.Texture,
 	out_w, out_h: c.int,
 ) {
-	src := ttf.RenderText_Blended_Wrapped(
-		fonts[.Subtitle],
-		raw_data(cue_text),
-		c.size_t(len(cue_text)),
-		{255, 255, 255, 255},
-		wrap_w,
-	)
+	src: ^sdl.Surface
+	if has_rtl(cue_text) {
+		src = render_subtitle_surface_bidi(fonts[.Subtitle], cue_text, wrap_w)
+	} else {
+		src = ttf.RenderText_Blended_Wrapped(
+			fonts[.Subtitle],
+			raw_data(cue_text),
+			c.size_t(len(cue_text)),
+			{255, 255, 255, 255},
+			wrap_w,
+		)
+	}
 	if src == nil {return nil, 0, 0}
 	defer sdl.DestroySurface(src)
 	if src.w <= 0 || src.h <= 0 {return nil, 0, 0}

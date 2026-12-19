@@ -156,16 +156,29 @@ check_text_fitting :: proc() {
 		emoji_w > 0 && emoji_h == ttf.GetFontHeight(fonts[.Body]),
 		"emoji fallback must scale to line height",
 	)
+	// Bundled Rubik fallback must cover Arabic and Hebrew across all platforms.
+	assert(ttf.FontHasGlyph(fonts[.Body], 0x0628), "bundled Arabic fallback must load")
+	assert(ttf.FontHasGlyph(fonts[.Body], 0x05D0), "bundled Hebrew fallback must load")
+	// Mixed RTL/LTR fitting must stay within the requested width and add an ellipsis.
+	mixed_fit, mixed_owned := fit_text(
+		fonts[.Small],
+		"باسل تكنولوجي Basil Technology",
+		160,
+	)
+	defer if mixed_owned {delete(mixed_fit)}
+	mixed_w, mixed_ok := measure_text_width(fonts[.Small], mixed_fit)
+	assert(mixed_ok && mixed_owned && mixed_w <= 160 && strings.has_suffix(mixed_fit, "…"))
 	// When optional system Noto symbol/math fonts exist, they must wire into the fallback chain.
-	groups := FALLBACK_FONT_GROUPS
 	for check in ([2]struct {
-			group: int,
-			cp:    u32,
-		}{{2, 0x2301}, {4, 0x27E1}}) {
+			file: string,
+			cp:   u32,
+		}{{"NotoSansSymbols-Regular.ttf", 0x2301}, {"NotoSansMath-Regular.ttf", 0x27E1}}) {
 		has_system := false
-		for path in groups[check.group] {
-			s := string(path)
-			if strings.has_prefix(s, "/") && os.exists(s) {has_system = true; break}
+		for dir in FALLBACK_FONT_DIRS {
+			if os.exists(strings.concatenate({dir, check.file}, context.temp_allocator)) {
+				has_system = true
+				break
+			}
 		}
 		if has_system {
 			assert(
