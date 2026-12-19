@@ -109,10 +109,23 @@ showcase *args: host-clay (dir "build/showcase")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true -out:build/showcase/leantube
 	bun scripts/showcase.ts {{args}}
 
-# Build and run the Linux desktop app.
+# Run the app (defaults to building and running the local Linux dev build).
 [group('dev')]
-dev: (build "linux" "dev")
-	./build/linux-{{linux_arch}}/dev/leantube
+[arg('platform', pattern='linux|webos|android')]
+[script]
+run platform="linux":
+	case {{quote(platform)}} in
+		linux)
+			just build linux dev
+			exec ./build/linux-{{linux_arch}}/dev/leantube
+			;;
+		webos)
+			ares-launch {{app_id}}
+			;;
+		android)
+			adb shell am start -n {{app_id}}.dev/{{app_id}}.LeanTubeActivity
+			;;
+	esac
 
 # Build an artifact without accessing a device.
 [group('build')]
@@ -319,10 +332,6 @@ install platform profile="dev" device="":
 			adb "${adb_args[@]}" install -r "$apk"
 			;;
 	esac
-
-[group('tv')]
-run:
-	ares-launch {{app_id}}
 
 # Check the process and media pipelines, not only the close reply.
 [group('tv')]
