@@ -125,9 +125,7 @@ start_search :: proc(query: string = "Linus Tech Tips", keep_history: bool = fal
 	if clean_query == "" || len(clean_query) > 512 {return}
 	// Clone before clearing the old page; query may point into its text.
 	owned := strings.clone(clean_query)
-	if !keep_history && (browse_id != "" || (catalog.query != "" && catalog.query != owned)) {
-		remember_browse()
-	}
+	if !keep_history && browse_id != "" {remember_browse()}
 	delete(browse_id); browse_id = ""
 	delete(browse_params); browse_params = ""
 	delete(browse_filter); browse_filter = ""
