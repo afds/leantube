@@ -42,36 +42,47 @@ parse_signature_timestamp :: proc(data: string) -> i64 {
 	}
 }
 
-fetch_signature_timestamp :: proc(client: ^http.Client) -> i64 {
+fetch_player_base_js :: proc(client: ^http.Client) -> (script: string, timestamp: i64, ok: bool) {
 	response, error := http.request(
 		client,
 		"https://www.youtube.com/iframe_api",
-		timeout_ms = 3000,
+		timeout_ms = 5000,
 	)
-	if error != nil {return 0}
+	if error != nil {return "", 0, false}
 	defer delete(response.body)
-	if response.status != 200 {return 0}
+	if response.status != 200 {return "", 0, false}
 	page, _ := strings.replace_all(string(response.body[:]), "\\/", "/")
 	defer delete(page)
 	index := strings.index(page, "/s/player/")
-	if index < 0 {return 0}
+	if index < 0 {return "", 0, false}
 	tail := page[index + len("/s/player/"):]
 	end := strings.index_byte(tail, '/')
-	if end <= 0 {return 0}
+	if end <= 0 {return "", 0, false}
 	id := tail[:end]
 	for ch in id {
 		if !(ch >= 'a' && ch <= 'z' ||
 			   ch >= 'A' && ch <= 'Z' ||
 			   ch >= '0' && ch <= '9' ||
 			   ch == '_' ||
-			   ch == '-') {return 0}
+			   ch == '-') {return "", 0, false}
 	}
 	url := fmt.aprintf("https://www.youtube.com/s/player/%s/player_ias.vflset/en_US/base.js", id)
 	defer delete(url)
-	script, script_error := http.request(client, url, timeout_ms = 5000)
-	if script_error != nil {return 0}
-	defer delete(script.body)
-	return script.status == 200 ? parse_signature_timestamp(string(script.body[:])) : 0
+	fetched, fetch_error := http.request(client, url, timeout_ms = 10000)
+	if fetch_error != nil {return "", 0, false}
+	if fetched.status != 200 {delete(fetched.body); return "", 0, false}
+	text := string(fetched.body[:])
+	sts := parse_signature_timestamp(text)
+	if sts <= 0 {delete(fetched.body); return "", 0, false}
+	return text, sts, true
+}
+
+fetch_signature_timestamp :: proc(client: ^http.Client) -> i64 {
+	if ts := cached_signature_timestamp(); ts > 0 {return ts}
+	script, sts, ok := fetch_player_base_js(client)
+	if !ok {return 0}
+	delete(script)
+	return sts
 }
 
 parse_watch_history :: proc(data: string) -> (history: Watch_History, error: Error) {

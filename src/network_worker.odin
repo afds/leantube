@@ -124,6 +124,8 @@ network_main :: proc(_: ^thread.Thread) {
 	refresh_at: u64
 	visitor_data: string
 	defer delete(visitor_data)
+	defer yt.destroy_player_solver()
+	defer yt.destroy_player_solver()
 	history: yt.Watch_History
 	defer yt.watch_history_destroy(&history)
 	history_playback: u32

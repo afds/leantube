@@ -4,10 +4,12 @@ import "../http"
 import "../model"
 import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:mem"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 
 Error :: enum {
 	None,
@@ -92,6 +94,8 @@ ANDROID_VR_AGENT ::
 	" (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 VISIONOS_VERSION :: "1.02"
 VISIONOS_AGENT :: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+TV_SAMSUNG_VERSION :: "5.20260707"
+TV_SAMSUNG_AGENT :: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
 
 stream_user_agent :: proc(client: string) -> string {
 	switch client {
@@ -101,6 +105,8 @@ stream_user_agent :: proc(client: string) -> string {
 		return ANDROID_VR_AGENT
 	case "visionos":
 		return VISIONOS_AGENT
+	case "tv_samsung":
+		return TV_SAMSUNG_AGENT
 	}
 	return ""
 }
@@ -109,6 +115,7 @@ TV_AGENT :: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (
 Profile :: enum {
 	Web,
 	TV,
+	TV_Samsung,
 	History,
 	Android,
 	Android_VR,
@@ -498,6 +505,14 @@ api_post :: proc(
 			profile == .History ? "X-YouTube-Client-Version: " + HISTORY_TV_VERSION : "X-YouTube-Client-Version: " + TV_VERSION,
 			profile == .History ? "User-Agent: " + HISTORY_TV_AGENT : "User-Agent: " + TV_AGENT,
 		}
+	case .TV_Samsung:
+		headers = {
+			"Content-Type: application/json",
+			"Origin: https://www.youtube.com",
+			"X-YouTube-Client-Name: 7",
+			"X-YouTube-Client-Version: " + TV_SAMSUNG_VERSION,
+			"User-Agent: " + TV_SAMSUNG_AGENT,
+		}
 	case .Android:
 		headers = {
 			"Content-Type: application/json",
@@ -530,7 +545,7 @@ api_post :: proc(
 	authorization: string
 	defer delete(authorization)
 	// Image workers use the Web profile. Check it first, so they never read the token.
-	if (profile == .TV || profile == .History) && access_token != "" {
+	if (profile == .TV || profile == .TV_Samsung || profile == .History) && access_token != "" {
 		authorization = fmt.aprintf("Authorization: Bearer %s", access_token)
 		append(&request_headers, authorization)
 	}
@@ -666,6 +681,27 @@ resolve :: proc(
 ) {
 	if !video_id_valid(id) {return {}, .Invalid_Response}
 	if stop_when != nil && stop_when() {return {}, .Unavailable}
+	if access_token != "" {
+		stream, error := request(
+			client,
+			id,
+			.TV_Samsung,
+			visitor_data,
+			limits,
+			max_height,
+			allow_opus,
+		)
+		if error == .None {
+			_, _, _, has_spc := query_param(stream.url, "spc")
+			if client == nil || !has_spc || wait_for_stream_ready(client, stream.url, stop_when) {
+				return stream, .None
+			}
+			stream_destroy(&stream)
+			error = .Unavailable
+		}
+		log.warnf("youtube resolve id=%s profile=TV_Samsung err=%v", id, error)
+		if stop_when != nil && stop_when() {return {}, .Unavailable}
+	}
 	if visitor_data != "" {
 		for profile in ([2]Profile{.VisionOS, .Android_VR}) {
 			stream, error := request(
@@ -682,6 +718,66 @@ resolve :: proc(
 		}
 	}
 	return request(client, id, .Android, "", limits, max_height, allow_opus)
+}
+
+@(private = "package")
+query_param :: proc(url, key: string) -> (value: string, start, end: int, found: bool) {
+	q := strings.index_byte(url, '?')
+	if q < 0 {return "", 0, 0, false}
+	pos := q + 1
+	for pos < len(url) {
+		amp := strings.index_byte(url[pos:], '&')
+		seg_end := amp >= 0 ? pos + amp : len(url)
+		if seg_end - pos > len(key) + 1 &&
+		   url[pos:pos + len(key)] == key &&
+		   url[pos + len(key)] == '=' {
+			val_start := pos + len(key) + 1
+			return url[val_start:seg_end], val_start, seg_end, true
+		}
+		if amp < 0 {break}
+		pos = seg_end + 1
+	}
+	return "", 0, 0, false
+}
+
+// Signed-in TVHTML5 streams carrying an spc= token return HTTP 403 for ~4-5s
+// after /player before the CDN activates them. Wait cleanly before handing the
+// URL to the platform player so playback starts on the first byte.
+@(private = "file")
+wait_for_stream_ready :: proc(
+	client: ^http.Client,
+	url: string,
+	stop_when: proc() -> bool,
+) -> bool {
+	t0 := time.now()
+	for attempt in 0 ..< 8 {
+		if stop_when != nil && stop_when() {return false}
+		resp, err := http.request(
+			client,
+			url,
+			headers = {"Range: bytes=0-0", "User-Agent: " + TV_SAMSUNG_AGENT},
+			timeout_ms = 5000,
+			follow_redirects = true,
+		)
+		status := resp.status
+		delete(resp.body)
+		if err == nil && (status == 206 || status == 200) {
+			if attempt > 0 {
+				log.infof(
+					"youtube spc stream ready after %d attempts (%dms)",
+					attempt + 1,
+					int(time.duration_milliseconds(time.diff(t0, time.now()))),
+				)
+			}
+			return true
+		}
+		if err != nil || status != 403 {return false}
+		for _ in 0 ..< 10 {
+			if stop_when != nil && stop_when() {return false}
+			time.sleep(100 * time.Millisecond)
+		}
+	}
+	return false
 }
 
 player_request :: proc(
@@ -706,7 +802,24 @@ player_request :: proc(
 		osName            = "Android",
 		osVersion         = "11",
 	}
+	signature_timestamp: i64
 	#partial switch profile {
+	case .TV_Samsung:
+		sts, ready := prepare_player_solver(client)
+		if !ready {return {}, .Unavailable}
+		signature_timestamp = sts
+		profile_context = {
+			clientName    = "TVHTML5",
+			clientVersion = TV_SAMSUNG_VERSION,
+			hl            = "en",
+			gl            = "US",
+			deviceMake    = "Samsung",
+			deviceModel   = "UKS9800",
+			userAgent     = TV_SAMSUNG_AGENT,
+			osName        = "Tizen",
+			osVersion     = "2.4.0",
+			visitorData   = visitor_data,
+		}
 	case .Android_VR:
 		profile_context = {
 			clientName        = "ANDROID_VR",
@@ -736,17 +849,30 @@ player_request :: proc(
 			visitorData   = visitor_data,
 		}
 	}
+	Playback_Context :: struct {
+		contentPlaybackContext: struct {
+			signatureTimestamp: i64,
+		},
+	}
+	playback_ctx: Maybe(Playback_Context)
+	if signature_timestamp > 0 {
+		playback_ctx = Playback_Context {
+			contentPlaybackContext = {signatureTimestamp = signature_timestamp},
+		}
+	}
 	request := struct {
 		ctx:                         struct {
 			client: Client_Context,
 		} `json:"context"`,
 		videoId:                     string,
 		contentCheckOk, racyCheckOk: bool,
+		playbackContext:             Maybe(Playback_Context) `json:",omitempty"`,
 	} {
 		ctx = {client = profile_context},
 		videoId = id,
 		contentCheckOk = true,
 		racyCheckOk = true,
+		playbackContext = playback_ctx,
 	}
 	body, err := json.marshal(request)
 	if err != nil {return {}, .Invalid_Response}
@@ -756,7 +882,13 @@ player_request :: proc(
 	defer delete(response.body)
 	stream, parse_error := parse_player(string(response.body[:]), limits, max_height, allow_opus)
 	if parse_error == .None {
+		if profile == .TV_Samsung && !decipher_stream_n_params(&stream) {
+			stream_destroy(&stream)
+			return {}, .Unavailable
+		}
 		#partial switch profile {
+		case .TV_Samsung:
+			stream.client = "tv_samsung"
 		case .VisionOS:
 			stream.client = "visionos"
 		case .Android_VR:
