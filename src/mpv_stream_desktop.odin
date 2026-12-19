@@ -53,7 +53,8 @@ MPV_Range_Stream :: struct {
 
 @(private = "file")
 mpv_is_cancelled :: proc(arg: rawptr) -> bool {
-	return sync.atomic_load(&(cast(^MPV_Range_Stream)arg).cancelled)
+	s := cast(^MPV_Range_Stream)arg
+	return sync.atomic_load(&s.cancelled) || sync.atomic_load(&mpv_stopping)
 }
 
 @(private = "file")

@@ -150,6 +150,7 @@ range_socket_options :: proc "c" (
 range_write :: proc "c" (data: rawptr, size, count: c.size_t, arg: rawptr) -> c.size_t {
 	context = runtime.default_context()
 	r := cast(^Range_Reader)arg
+	if range_cancelled(r) {return 0}
 	if size != 0 && count > c.size_t(r.block) / size {return 0}
 	n := int(size * count)
 	if n > r.block - len(r.bytes) {return 0}
@@ -161,6 +162,7 @@ range_write :: proc "c" (data: rawptr, size, count: c.size_t, arg: rawptr) -> c.
 range_header :: proc "c" (data: rawptr, size, count: c.size_t, arg: rawptr) -> c.size_t {
 	context = runtime.default_context()
 	r := cast(^Range_Reader)arg
+	if range_cancelled(r) {return 0}
 	n := int(size * count)
 	line := string((cast([^]u8)data)[:n])
 	if strings.has_prefix(line, "HTTP/") {

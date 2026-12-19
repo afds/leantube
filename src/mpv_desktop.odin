@@ -123,7 +123,7 @@ mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) {
 
 @(private)
 mpv_stop :: proc(mpv: ^MPV_Handle) {
-	mpv_stopping = true
+	sync.atomic_store(&mpv_stopping, true)
 	_ = mpv_request_log_messages(mpv, "no")
 	mpv_cmd(mpv, "stop")
 }
@@ -574,12 +574,13 @@ play_mpv_stream :: proc(
 
 	mpv := mpv_create()
 	if mpv == nil {return final_ms, false, "Cannot create player", false}
-	mpv_stopping = false
+	sync.atomic_store(&mpv_stopping, false)
 	active_mpv = mpv
 	defer {
+		sync.atomic_store(&mpv_stopping, true)
 		active_mpv = nil
-		mpv_stopping = false
 		mpv_terminate_destroy(mpv)
+		sync.atomic_store(&mpv_stopping, false)
 	}
 
 	_ = mpv_set_option_string(mpv, "config", "no")
@@ -762,7 +763,7 @@ play_mpv_stream :: proc(
 			state.osd_dirty = true
 		}
 		if return_to_grid || browsing {
-			if !mpv_stopping {mpv_stop(mpv)}
+			if !sync.atomic_load(&mpv_stopping) {mpv_stop(mpv)}
 		} else {
 			poll_network(ui_renderer)
 		}
@@ -795,7 +796,7 @@ play_mpv_stream :: proc(
 			_ = mpv_set_property_string(mpv, "pause", "no")
 		}
 		if return_to_grid || browsing {
-			if !mpv_stopping {mpv_stop(mpv)}
+			if !sync.atomic_load(&mpv_stopping) {mpv_stop(mpv)}
 			continue
 		}
 		apply_pending_seek(now)

@@ -154,7 +154,7 @@ mpv_handle_event :: proc(
 			}
 		}
 	case .LOG_MESSAGE:
-		if ev.data != nil && !mpv_stopping {
+		if ev.data != nil && !sync.atomic_load(&mpv_stopping) {
 			msg := cast(^MPV_Event_Log_Message)ev.data
 			txt := strings.trim_right(string(msg.text), "\r\n")
 			if txt != "" && !strings.contains(txt, "http") {
