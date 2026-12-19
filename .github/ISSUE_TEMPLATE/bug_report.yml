@@ -2,57 +2,57 @@ name: bug report
 description: report a bug or playback issue in leantube
 labels: ["bug"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        before opening an issue:
-        - test the [latest release](https://github.com/hyperpuncher/leantube/releases/latest)
-        - search open issues so we keep duplicates in one thread
+    - type: markdown
+      attributes:
+          value: |
+              before opening an issue:
+              - test the [latest release](https://github.com/hyperpuncher/leantube/releases/latest)
+              - search open issues so we keep duplicates in one thread
 
-  - type: dropdown
-    id: platform
-    attributes:
-      label: platform
-      options:
-        - webos
-        - android
-        - linux
-    validations:
-      required: true
+    - type: dropdown
+      id: platform
+      attributes:
+          label: platform
+          options:
+              - webos
+              - android
+              - linux
+      validations:
+          required: true
 
-  - type: input
-    id: version
-    attributes:
-      label: leantube version & device
-      placeholder: "v0.18.0, LG B9 (4.9)"
-    validations:
-      required: true
+    - type: input
+      id: version
+      attributes:
+          label: leantube version & device
+          placeholder: "v0.18.0, LG B9 (4.9)"
+      validations:
+          required: true
 
-  - type: dropdown
-    id: signed_in
-    attributes:
-      label: signed in to a YouTube account?
-      options:
-        - "yes"
-        - "no"
-    validations:
-      required: true
+    - type: dropdown
+      id: signed_in
+      attributes:
+          label: signed in to a YouTube account?
+          options:
+              - "yes"
+              - "no"
+      validations:
+          required: true
 
-  - type: textarea
-    id: description
-    attributes:
-      label: what happened
-      placeholder: short description and steps to reproduce
-    validations:
-      required: true
+    - type: textarea
+      id: description
+      attributes:
+          label: what happened
+          placeholder: short description and steps to reproduce
+      validations:
+          required: true
 
-  - type: textarea
-    id: logs
-    attributes:
-      label: leantube log
-      description: |
-        capture right after the issue happens (not `/var/log/messages`):
-        - **webos**: `cat /tmp/leantube.log`
-        - **linux**: `cat /run/user/$(id -u)/leantube.log`
-        - **android**: `adb logcat -d -s LeanTube`
-      render: text
+    - type: textarea
+      id: logs
+      attributes:
+          label: leantube log
+          description: |
+              capture right after the issue happens (not `/var/log/messages`):
+              - **webos**: `cat /tmp/leantube.log`
+              - **linux**: `cat /run/user/$(id -u)/leantube.log`
+              - **android**: `adb logcat -d -s LeanTube`
+          render: text
