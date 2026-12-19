@@ -181,6 +181,14 @@ resolve_selected :: proc(position_ms: f64 = 0, start_paused: bool = false) {
 	dirty = true
 	delete(sponsor_segments); sponsor_segments = nil
 	video := catalog.videos[selected]
+	clear_player_qualities()
+	duration_ms = video.duration_ms
+	timeline = {
+		position_ms    = position_ms,
+		seek_target_ms = -1,
+	}
+	seek_pending = {}
+	paused = start_paused
 	card_avatar: ^sdl.Texture
 	if video.cover_index >= 0 && video.cover_index < len(card_avatars) {
 		card_avatar = card_avatars[video.cover_index]

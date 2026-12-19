@@ -310,7 +310,8 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 		}
 	}
 
-	if !loaded && (code == sdl.K_ESCAPE || code == sdl.K_AC_BACK) {
+	if code == sdl.K_ESCAPE || (!loaded && code == sdl.K_AC_BACK) {
+		seek_pending = {}
 		return_to_grid = true
 		dirty = true
 		return
@@ -318,7 +319,7 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 
 	if !player_controls_visible() {
 		switch code {
-		case sdl.K_ESCAPE, sdl.K_AC_BACK:
+		case sdl.K_AC_BACK:
 			return_to_grid = true
 		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
 			player_focus = .Timeline
@@ -340,7 +341,7 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 		return
 	}
 
-	if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {
+	if code == sdl.K_AC_BACK {
 		hide_player_controls()
 		return
 	}
@@ -1190,7 +1191,8 @@ player_text_pill :: proc(
 		((!touch_mode && player_focus == .Controls && player_control_cursor == ctrl) ||
 				player_menu == ctrl)
 	hovered := selectable && pointer_hovered(id)
-	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
+	bg :=
+		focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : lit ? COLOR_CONTROL : selectable ? STEPPER_FILL : clay.Color{}
 	fg := focused ? COLOR_BACKGROUND : (lit || hovered) ? COLOR_TEXT : COLOR_MUTED
 	h := player_pill_height()
 	if clay.UI(id)(
@@ -1295,60 +1297,62 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 			player_channel_button()
 		}
 		if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
-		if portrait {
-			// Two rows on portrait phones: full-width timeline above thumb-sized action pills.
-			if clay.UI(clay.ID("controls"))(
+		if !resolving {
+			if portrait {
+				// Two rows on portrait phones: full-width timeline above thumb-sized action pills.
+				if clay.UI(clay.ID("controls"))(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						padding = {pad_l, pad_r, spacing(16), pad_b},
+						childGap = spacing(16),
+					},
+				},
+				) {
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {width = clay.SizingGrow({})},
+							childGap = spacing(14),
+							childAlignment = {y = .Center},
+						},
+					},
+					) {
+						digits_label(elapsed)
+						timeline_bar()
+						digits_label(total, COLOR_MUTED)
+					}
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {width = clay.SizingGrow({})},
+							childGap = spacing(12),
+							childAlignment = {y = .Center},
+						},
+					},
+					) {
+						player_toggle_button()
+						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+						player_action_pills(speed, quality)
+					}
+				}
+			} else if clay.UI(clay.ID("controls"))(
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({})},
-					layoutDirection = .TopToBottom,
-					padding = {pad_l, pad_r, spacing(16), pad_b},
-					childGap = spacing(16),
+					padding = {pad_l, pad_r, spacing(24), pad_b},
+					childGap = spacing(18),
+					childAlignment = {y = .Center},
 				},
 			},
 			) {
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {width = clay.SizingGrow({})},
-						childGap = spacing(14),
-						childAlignment = {y = .Center},
-					},
-				},
-				) {
-					digits_label(elapsed)
-					timeline_bar()
-					digits_label(total, COLOR_MUTED)
-				}
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {width = clay.SizingGrow({})},
-						childGap = spacing(12),
-						childAlignment = {y = .Center},
-					},
-				},
-				) {
-					player_toggle_button()
-					if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
-					player_action_pills(speed, quality)
-				}
+				player_toggle_button()
+				digits_label(elapsed)
+				timeline_bar()
+				digits_label(total, COLOR_MUTED)
+				player_action_pills(speed, quality)
 			}
-		} else if clay.UI(clay.ID("controls"))(
-		{
-			layout = {
-				sizing = {width = clay.SizingGrow({})},
-				padding = {pad_l, pad_r, spacing(24), pad_b},
-				childGap = spacing(18),
-				childAlignment = {y = .Center},
-			},
-		},
-		) {
-			player_toggle_button()
-			digits_label(elapsed)
-			timeline_bar()
-			digits_label(total, COLOR_MUTED)
-			player_action_pills(speed, quality)
 		}
 		if player_menu_open() {player_menu_layout()}
 	}

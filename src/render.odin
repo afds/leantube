@@ -163,7 +163,9 @@ close_fade :: proc() {
 // Fade from clear to 85% black. Extend beyond the controls without moving
 // them, and flip the same curve to darken the header at the top.
 player_fade :: proc(renderer: ^sdl.Renderer, id: string, flip: bool, extend: f32) -> bool {
-	box := clay.GetElementData(clay.ID(id)).boundingBox
+	data := clay.GetElementData(clay.ID(id))
+	if !data.found {return true}
+	box := data.boundingBox
 	if !flip {box.y -= extend}
 	box.height += extend
 	if !open_fade(renderer, int(flip), box.height) {return false}
