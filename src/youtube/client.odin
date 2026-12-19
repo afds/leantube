@@ -750,7 +750,7 @@ wait_for_stream_ready :: proc(
 	stop_when: proc() -> bool,
 ) -> bool {
 	t0 := time.now()
-	for attempt in 0 ..< 8 {
+	for attempt in 0 ..< 24 {
 		if stop_when != nil && stop_when() {return false}
 		resp, err := http.request(
 			client,
@@ -772,9 +772,9 @@ wait_for_stream_ready :: proc(
 			return true
 		}
 		if err != nil || status != 403 {return false}
-		for _ in 0 ..< 10 {
+		for _ in 0 ..< 5 {
 			if stop_when != nil && stop_when() {return false}
-			time.sleep(100 * time.Millisecond)
+			time.sleep(50 * time.Millisecond)
 		}
 	}
 	return false
