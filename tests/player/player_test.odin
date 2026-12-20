@@ -22,7 +22,7 @@ Decoder_Status :: struct {
 	frame_ns:                                 i64,
 }
 playback_limits: [4]yt.Video_Limit
-running, paused, loaded, browsing, resolving, return_to_grid, dirty, library_focus_pending, legacy_plane: bool
+running, paused, loaded, browsing, resolving, return_to_grid, dirty, library_focus_pending, legacy_plane, hdr_unsupported: bool
 notice: string
 show_notice :: proc(message: string) {notice = message}
 clear_player_qualities :: proc() {}
