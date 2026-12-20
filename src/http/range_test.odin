@@ -84,15 +84,15 @@ range_tcp_fallback_policy :: proc(t: ^testing.T) {
 	testing.expect(t, !range_should_fallback_tcp(&r, .E_OK, 2))
 	testing.expect(t, range_should_fallback_tcp(&r, .E_OK, 1))
 	// One slow chunk resets after a fast chunk; two consecutive slow chunks switch to TCP.
-	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
-	range_check_h3_throughput(&r, 1024 * 1024, 500 * time.Millisecond)
-	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
+	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
+	range_check_h3_throughput(&r, 1024 * 1024, 400 * time.Millisecond)
+	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
 	testing.expect(t, r.http3)
-	range_check_h3_throughput(&r, 1024 * 1024, 4 * time.Second)
+	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
 	testing.expect(t, !r.http3)
-	// Severe throttling (< 128 KiB/s) switches on a single chunk.
+	// Severe throttling (< 512 KiB/s) switches on a single chunk.
 	r.http3 = true
-	range_check_h3_throughput(&r, 1024 * 1024, 10 * time.Second)
+	range_check_h3_throughput(&r, 1024 * 1024, 3 * time.Second)
 	testing.expect(t, !r.http3)
 	// Strict H3 never falls back on errors or throttling.
 	r.http3, r.strict_h3 = true, true

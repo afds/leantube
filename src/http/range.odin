@@ -19,10 +19,10 @@ RANGE_AUDIO_BYTES :: 256 * 1024
 RANGE_TIMEOUT_MS :: 15000
 RANGE_LOW_SPEED_LIMIT :: 64 * 1024
 RANGE_LOW_SPEED_TIME :: 4
-// Fall back from HTTP/3 to TCP if QUIC throughput is severely throttled.
+// Fall back from HTTP/3 to TCP if QUIC throughput cannot keep up with HD/4K streams.
 RANGE_H3_MIN_SAMPLE_BYTES :: 512 * 1024
-RANGE_H3_MIN_BYTES_PER_S :: 512 * 1024
-RANGE_H3_SEVERE_BYTES_PER_S :: 128 * 1024
+RANGE_H3_MIN_BYTES_PER_S :: 1536 * 1024
+RANGE_H3_SEVERE_BYTES_PER_S :: 512 * 1024
 RANGE_H3_SLOW_CHUNKS :: 2
 
 // Maximum lifetime for a cached 302 redirect target even if Cache-Control allows longer.
