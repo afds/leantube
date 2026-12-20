@@ -7,6 +7,7 @@ import "core:c"
 import queue "core:container/queue"
 import "core:encoding/json"
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import "core:sync"
 import "core:time"
@@ -134,15 +135,17 @@ decoder_open :: proc(
 	status = new(Decoder_Status)
 	sync.atomic_store_explicit(&status.frame_ns, -1, .Relaxed)
 	id := string(sf_media_id(api))
-	hdr := ""
-	if v.color_transfer == 16 {hdr = ",\"hdrType\":\"HDR10\""}
-	if v.color_transfer == 18 {hdr = ",\"hdrType\":\"HLG\""}
+	hdr := "none"
+	if v.color_transfer == 16 {hdr = "HDR10"}
+	if v.color_transfer == 18 {hdr = "HLG"}
+	// webOS 3.4 rejects a fractional frameRate or missing fields with ERROR_06.
+	// Same shape as the built-in YouTube app's MSE metadata.
 	metadata := fmt.aprintf(
-		`{{"context":"%s","content":"movie","video":{{"width":%d,"height":%d,"frameRate":%.6f,"scanType":"VIDEO_PROGRESSIVE","path":"network"%s}}}}`,
+		`{{"context":"%s","content":"movie","video":{{"width":%d,"height":%d,"frameRate":%d,"scanType":"VIDEO_PROGRESSIVE","bitRate":0,"adaptive":true,"path":"network","pixelAspectRatio":{{"width":1,"height":1}},"data3D":{{"originalPattern":"2d","currentPattern":"2d","typeLR":"LR"}},"hdrType":"%s"}}}}`,
 		id,
 		v.width,
 		v.height,
-		v.fps,
+		int(math.round(v.fps)),
 		hdr,
 	)
 	defer delete(metadata)
