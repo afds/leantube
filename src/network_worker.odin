@@ -125,7 +125,6 @@ network_main :: proc(_: ^thread.Thread) {
 	visitor_data: string
 	defer delete(visitor_data)
 	defer yt.destroy_player_solver()
-	defer yt.destroy_player_solver()
 	history: yt.Watch_History
 	defer yt.watch_history_destroy(&history)
 	history_playback: u32
@@ -349,6 +348,9 @@ network_main :: proc(_: ^thread.Thread) {
 					append = request.continuation != "",
 				},
 			) {return}
+			if error == .None && session_auth.access_token != "" && !network_stopping() {
+				_, _ = yt.prepare_player_solver(&network_client)
+			}
 		case .Login_Start:
 			if pending_auth_active {
 				free_device_auth(&pending_auth)

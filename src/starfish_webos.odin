@@ -137,8 +137,9 @@ decoder_open :: proc(
 	hdr := ""
 	if v.color_transfer == 16 {hdr = ",\"hdrType\":\"HDR10\""}
 	if v.color_transfer == 18 {hdr = ",\"hdrType\":\"HLG\""}
+	// webOS 3.4 rejects the metadata without pixelAspectRatio and data3D.
 	metadata := fmt.aprintf(
-		`{{"context":"%s","content":"movie","video":{{"width":%d,"height":%d,"frameRate":%.6f,"scanType":"VIDEO_PROGRESSIVE","path":"network"%s}}}}`,
+		`{{"context":"%s","content":"movie","video":{{"width":%d,"height":%d,"frameRate":%.6f,"scanType":"VIDEO_PROGRESSIVE","path":"network","pixelAspectRatio":{{"width":1,"height":1}},"data3D":{{"originalPattern":"2d","currentPattern":"2d","typeLR":"LR"}}%s}}}}`,
 		id,
 		v.width,
 		v.height,

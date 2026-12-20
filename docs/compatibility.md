@@ -49,6 +49,9 @@ available APIs rather than TV model:
   when absent (UJ630V accepts AV1 but renders black). if the decoder rejects an
   HDR stream before its first frame (60UH8507-ZA, webOS 3.4.3), the video
   reloads in SDR at the same position and HDR stays off for the session.
+- **video metadata**: ACB `setMediaVideoData` includes `pixelAspectRatio` and
+  `data3D`. webOS 3.4 rejects it without them (`ERROR_06`) and leaves the video
+  plane black.
 - **seek**: plain integer milliseconds on every firmware (webOS 3.5 parses with
   `g_ascii_strtoll` and rejects JSON).
 - **C++ / EGL runtime**: Starfish C++ string ABI is selected by symbol lookup;

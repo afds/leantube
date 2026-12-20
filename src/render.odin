@@ -16,21 +16,28 @@ clay_error :: proc "c" (error: clay.ErrorData) {
 	log.errorf("layout error: %s", string(error.errorText.chars[:error.errorText.length]))
 	running = false
 }
+slice_paragraph_direction :: proc(slice: clay.StringSlice, raw: string) -> Bidi_Direction {
+	if slice.baseChars != nil && uintptr(slice.chars) > uintptr(slice.baseChars) {
+		prefix_len := int(uintptr(slice.chars) - uintptr(slice.baseChars))
+		if dir := paragraph_direction(string(slice.baseChars[:prefix_len])); dir != .Auto {
+			return dir
+		}
+	}
+	return paragraph_direction(raw)
+}
+
 measure_text :: proc "c" (
 	text: clay.StringSlice,
 	config: ^clay.TextElementConfig,
 	data: rawptr,
 ) -> clay.Dimensions {
+	context = runtime.default_context()
 	font := fonts[Text_Style(config.fontId)]
 	if text.length == 0 {return {0, f32(ttf.GetFontHeight(font))}}
-	width: c.int
-	if !ttf.GetStringSize(
-		font,
-		text.chars,
-		c.size_t(text.length),
-		&width,
-		nil,
-	) {running = false; return {}}
+	raw := string(text.chars[:text.length])
+	base := has_rtl(raw) ? slice_paragraph_direction(text, raw) : .Auto
+	width, ok := measure_text_width(font, raw, base)
+	if !ok {running = false; return {}}
 	// Keep line height fixed to the primary font so tall fallback symbols do not blow out rows.
 	return {f32(width), f32(ttf.GetFontHeight(font))}
 }
@@ -53,10 +60,17 @@ label :: proc(
 	style: Text_Style = .Body,
 	color: clay.Color = COLOR_TEXT,
 	wrap: clay.TextWrapMode = .None,
+	align: clay.TextAlignment = .Left,
 ) {
 	clay.Text(
 		text,
-		{fontId = u16(style), fontSize = text_sizes[style], textColor = color, wrapMode = wrap},
+		{
+			fontId = u16(style),
+			fontSize = text_sizes[style],
+			textColor = color,
+			wrapMode = wrap,
+			textAlignment = align,
+		},
 	)
 }
 
@@ -439,16 +453,18 @@ render_commands :: proc(
 			defer if owned {delete(display)}
 			if display == "" {continue}
 			color := text.textColor
-			value, text_h := frame_text(font, display)
-			if value == nil {return false}
-			draw_y := box.y
-			if font_h := ttf.GetFontHeight(font); text_h > font_h {
-				draw_y -= f32(text_h - font_h) * 0.5
+			base :=
+				has_rtl(display) ? slice_paragraph_direction(text.stringContents, display) : .Auto
+			if !draw_text_line(
+				font,
+				display,
+				box.x,
+				box.y,
+				{u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])},
+				base,
+			) {
+				return false
 			}
-			ok :=
-				ttf.SetTextColor(value, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
-				ttf.DrawRendererText(value, math.round(box.x), math.round(draw_y))
-			if !ok {return false}
 		case .ScissorStart:
 			assert(clip_depth < len(clips))
 			parent := clips[clip_depth - 1]

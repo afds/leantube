@@ -153,7 +153,6 @@ destroy_player_solver :: proc() {
 	player_solver.timestamp = 0
 }
 
-@(private = "package")
 prepare_player_solver :: proc(client: ^http.Client) -> (timestamp: i64, ok: bool) {
 	sync.mutex_lock(&player_solver.mutex)
 	if player_solver.timestamp > 0 && player_solver.ctx != nil {

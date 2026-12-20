@@ -24,9 +24,10 @@ clear_player_channel :: proc() {
 
 open_player_channel :: proc() {
 	if player_channel_id == "" {return}
+	id := strings.clone(player_channel_id)
+	defer delete(id)
 	stop_playback()
-	// start_browse copies the ID before clear_catalog releases it.
-	start_browse(player_channel_id)
+	start_browse(id)
 }
 
 avatar_button :: proc(
