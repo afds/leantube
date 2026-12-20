@@ -47,6 +47,9 @@ available APIs rather than TV model:
 - **codec limits**: queried from firmware via `videoLimits`, falling back to
   H.264 1080p60 and VP9 (including Profile 2 HDR10) 2160p60. AV1 is excluded
   when absent (UJ630V accepts AV1 but renders black).
+- **video metadata**: ACB `setMediaVideoData` includes `pixelAspectRatio` and
+  `data3D`. webOS 3.4 rejects it without them (`ERROR_06`) and leaves the video
+  plane black.
 - **seek**: plain integer milliseconds on every firmware (webOS 3.5 parses with
   `g_ascii_strtoll` and rejects JSON).
 - **C++ / EGL runtime**: Starfish C++ string ABI is selected by symbol lookup;
