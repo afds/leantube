@@ -18,6 +18,7 @@ fake_player :: proc(
 	_: []Video_Limit,
 	_: int = 0,
 	_: bool = false,
+	_: bool = true,
 ) -> (
 	Stream,
 	Error,

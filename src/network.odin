@@ -43,6 +43,7 @@ Network_Request :: struct {
 	params, filter: string,
 	index:          int,
 	max_height:     int,
+	allow_hdr:      bool,
 	account:        u32,
 	auth_token:     Auth_Token,
 	action:         model.Card_Action,
@@ -98,6 +99,8 @@ stream_width, stream_height: int
 playback_requested_at: u64
 playback_limits: [4]yt.Video_Limit
 allow_opus_audio: bool
+// Set after the decoder rejects an HDR stream; later videos use SDR this session.
+hdr_unsupported: bool
 // Bumped whenever the catalog contents change, so fitted card labels rebuild.
 catalog_revision: int
 
@@ -202,6 +205,7 @@ resolve_selected :: proc(position_ms: f64 = 0, start_paused: bool = false) {
 			position_ms = position_ms,
 			start_paused = start_paused,
 			max_height = config_default_max_height(),
+			allow_hdr = !hdr_unsupported,
 			text = strings.clone(catalog.videos[selected].id),
 		},
 	) {

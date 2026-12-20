@@ -414,6 +414,7 @@ network_main :: proc(_: ^thread.Thread) {
 				limits = playback_limits[:],
 				max_height = request.max_height,
 				allow_opus = allow_opus_audio,
+				allow_hdr = request.allow_hdr,
 			)
 			if !post_network_result(
 				{

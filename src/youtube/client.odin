@@ -670,6 +670,7 @@ Player_Request :: #type proc(
 	limits: []Video_Limit,
 	max_height: int = 0,
 	allow_opus: bool = false,
+	allow_hdr: bool = true,
 ) -> (
 	Stream,
 	Error,
@@ -684,6 +685,7 @@ resolve :: proc(
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
 	allow_opus: bool = false,
+	allow_hdr: bool = true,
 ) -> (
 	Stream,
 	Error,
@@ -699,6 +701,7 @@ resolve :: proc(
 			limits,
 			max_height,
 			allow_opus,
+			allow_hdr,
 		)
 		if error == .None {
 			_, _, _, has_spc := query_param(stream.url, "spc")
@@ -721,12 +724,13 @@ resolve :: proc(
 				limits,
 				max_height,
 				allow_opus,
+				allow_hdr,
 			)
 			if error == .None {return stream, error}
 			if stop_when != nil && stop_when() {return {}, .Unavailable}
 		}
 	}
-	return request(client, id, .Android, "", limits, max_height, allow_opus)
+	return request(client, id, .Android, "", limits, max_height, allow_opus, allow_hdr)
 }
 
 @(private = "package")
@@ -797,6 +801,7 @@ player_request :: proc(
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
 	allow_opus: bool = false,
+	allow_hdr: bool = true,
 ) -> (
 	Stream,
 	Error,
@@ -895,6 +900,7 @@ player_request :: proc(
 		max_height,
 		allow_opus,
 		allow_cipher = profile == .TV_Samsung,
+		allow_hdr = allow_hdr,
 	)
 	if parse_error == .None {
 		if profile == .TV_Samsung && !decipher_stream_urls(&stream) {

@@ -413,7 +413,23 @@ poll_player :: proc() {
 		return
 	}
 	status := player_status
-	if sync.atomic_load(&status.error) != 0 {player_failed("decoder"); return}
+	if sync.atomic_load(&status.error) != 0 {
+		// webOS 3.x has no capability query, and some decoders reject 10-bit VP9.
+		if !hdr_unsupported &&
+		   sync.atomic_load(&status.frame_ns) < 0 &&
+		   (v.color_transfer == 16 || v.color_transfer == 18) {
+			hdr_unsupported = true
+			fmt.eprintln("player: HDR decode failed, retrying without HDR")
+			position_ms :=
+				timeline.seek_target_ms >= 0 ? timeline.seek_target_ms : player_clock * 1000
+			paused_now := paused
+			stop_playback(true)
+			resolve_selected(position_ms, paused_now)
+			return
+		}
+		player_failed("decoder")
+		return
+	}
 	if sync.atomic_load(&status.loaded) != 0 && !player_bound {
 		if !display_started() {player_failed("display"); return}
 		player_bound = true

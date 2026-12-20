@@ -32,6 +32,13 @@ player_selects_highest_supported_resolution_frame_rate_and_hdr :: proc(t: ^testi
 	defer stream_destroy(&larger)
 	testing.expect_value(t, larger_error, .None)
 	testing.expect_value(t, larger.width, 7680)
+	// After an HDR decoder failure, the same resolution falls back to SDR.
+	sdr, sdr_error := parse_player(data, limits, allow_hdr = false)
+	defer stream_destroy(&sdr)
+	testing.expect_value(t, sdr_error, .None)
+	testing.expect_value(t, sdr.url, "https://media.example/sdr")
+	testing.expect_value(t, sdr.is_pq, false)
+	for q in sdr.qualities {testing.expect(t, !q.hdr)}
 }
 
 @(test)

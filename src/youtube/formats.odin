@@ -319,6 +319,7 @@ parse_player :: proc(
 	max_height: int = 0,
 	allow_opus: bool = false,
 	allow_cipher: bool = false,
+	allow_hdr: bool = true,
 ) -> (
 	stream: Stream,
 	error: Error,
@@ -363,6 +364,7 @@ parse_player :: proc(
 				"COLOR_TRANSFER_CHARACTERISTICS_",
 			)
 			hdr := transfer_name == "SMPTEST2084" || transfer_name == "ARIB_STD_B67"
+			if hdr && !allow_hdr {continue}
 			candidate := Video_Quality {
 				url     = url,
 				width   = int(width),
