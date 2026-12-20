@@ -36,8 +36,8 @@ final class ChunkedHttpDataSource implements DataSource {
 	private static final long LOW_SPEED_LIMIT_BPS = 64L * 1024L;
 	private static final long LOW_SPEED_TIME_MS = 4_000L;
 	private static final int H3_MIN_SAMPLE_BYTES = 512 * 1024;
-	private static final long H3_MIN_BYTES_PER_S = 512L * 1024L;
-	private static final long H3_SEVERE_BYTES_PER_S = 128L * 1024L;
+	private static final long H3_MIN_BYTES_PER_S = 1536L * 1024L;
+	private static final long H3_SEVERE_BYTES_PER_S = 512L * 1024L;
 	private static final int H3_SLOW_CHUNKS = 2;
 	private static final long REDIRECT_TTL_MS = 10L * 60L * 1000L;
 	private static final int MAX_ATTEMPTS = 3;
